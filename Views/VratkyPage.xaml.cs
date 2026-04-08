@@ -25,9 +25,7 @@ namespace Sklad_2.Views
         {
             if (e.Key == Windows.System.VirtualKey.Enter)
             {
-                var textBox = (TextBox)sender;
                 await ViewModel.FindReceiptCommand.ExecuteAsync(null);
-                textBox.Text = string.Empty;
                 e.Handled = true;
             }
         }

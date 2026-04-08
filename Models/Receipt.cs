@@ -3,7 +3,9 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel.DataAnnotations;
+using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 
 namespace Sklad_2.Models
 {
@@ -21,6 +23,34 @@ namespace Sklad_2.Models
         private int receiptSequence;  // Sequential number within the year (1, 2, 3...)
 
         public string FormattedReceiptNumber => $"U{ReceiptSequence:D4}/{ReceiptYear}";  // Format: U0001/2025
+
+        /// <summary>
+        /// Nápověda u pole pro vyhledání účtenky (vratky apod.) — musí odpovídat <see cref="TryParseFormattedReceiptNumber"/>.
+        /// </summary>
+        public const string FormattedReceiptNumberSearchHint =
+            "Formát: U0001/2025 — vždy celé číslo včetně písmene U a roku za lomítkem.";
+
+        /// <summary>
+        /// Parsuje vstup zobrazený na účtence: U + 4 číslice pořadí + / + 4 číslice roku (např. U0001/2025).
+        /// </summary>
+        public static bool TryParseFormattedReceiptNumber(string input, out int receiptSequence, out int receiptYear)
+        {
+            receiptSequence = 0;
+            receiptYear = 0;
+            if (string.IsNullOrWhiteSpace(input))
+                return false;
+
+            var m = Regex.Match(input.Trim(), @"^U(\d{4})/(\d{4})$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            if (!m.Success)
+                return false;
+
+            receiptSequence = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+            receiptYear = int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture);
+            if (receiptSequence < 1 || receiptYear < 2000 || receiptYear > 9999)
+                return false;
+
+            return true;
+        }
 
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(SaleDateFormatted))]

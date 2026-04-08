@@ -48,6 +48,35 @@ namespace Sklad_2.ViewModels
 
         public string AverageSaleAmountFormatted => $"{AverageSaleAmount:C}";
 
+        // --- Stav skladu (aktuální zásoby, nezávislé na filtru období) ---
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(TotalCatalogProductCountFormatted))]
+        private int totalCatalogProductCount;
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(ProductLinesWithStockCountFormatted))]
+        private int productLinesWithStockCount;
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(TotalStockUnitsFormatted))]
+        private int totalStockUnits;
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(InventoryValueAtPurchaseFormatted))]
+        private decimal inventoryValueAtPurchase;
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(InventoryValueAtSaleFormatted))]
+        private decimal inventoryValueAtSale;
+
+        public string InventoryValueAtPurchaseFormatted => $"{InventoryValueAtPurchase:C}";
+        public string InventoryValueAtSaleFormatted => $"{InventoryValueAtSale:C}";
+
+        public string TotalCatalogProductCountFormatted => $"{TotalCatalogProductCount} druhů";
+        public string ProductLinesWithStockCountFormatted => $"{ProductLinesWithStockCount} druhů";
+        public string TotalStockUnitsFormatted => $"{TotalStockUnits} ks";
+
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(DailyAverageAmountFormatted))]
         private decimal dailyAverageAmount;
@@ -155,6 +184,15 @@ namespace Sklad_2.ViewModels
         {
             try
             {
+                await RefreshInventorySnapshotAsync();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"RefreshInventorySnapshotAsync: {ex.Message}");
+            }
+
+            try
+            {
                 System.Diagnostics.Debug.WriteLine($"LoadSalesDataAsync: StartDate={StartDate:dd.MM.yyyy}, EndDate={EndDate:dd.MM.yyyy}");
 
                 Sales.Clear();
@@ -179,6 +217,20 @@ namespace Sklad_2.ViewModels
             {
                 System.Diagnostics.Debug.WriteLine($"LoadSalesDataAsync ERROR: {ex.Message}\n{ex.StackTrace}");
             }
+        }
+
+        /// <summary>
+        /// Souhrn skladu z aktuální databáze produktů. Hodnoty a součet kusů jen u řádků se zásobou &gt; 0.
+        /// </summary>
+        private async Task RefreshInventorySnapshotAsync()
+        {
+            var products = await _dataService.GetProductsAsync();
+            TotalCatalogProductCount = products.Count;
+            var withStock = products.Where(p => p.StockQuantity > 0).ToList();
+            ProductLinesWithStockCount = withStock.Count;
+            TotalStockUnits = withStock.Sum(p => p.StockQuantity);
+            InventoryValueAtPurchase = withStock.Sum(p => p.StockQuantity * p.PurchasePrice);
+            InventoryValueAtSale = withStock.Sum(p => p.StockQuantity * p.SalePrice);
         }
 
         private void CalculateTotals(IEnumerable<Return> returns)

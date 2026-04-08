@@ -37,6 +37,7 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
             <!-- Header -->
@@ -134,8 +135,48 @@
                 </Border>
             </Grid>
 
+            <!-- Stav skladu (aktuální zásoby) — úzká karta vlevo -->
+            <Border Grid.Row="2"
+                    Style="{StaticResource CardBorderStyle}"
+                    Padding="20"
+                    MaxWidth="420"
+                    HorizontalAlignment="Left">
+                <StackPanel Spacing="16" MaxWidth="380">
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="📦 Stav skladu" Style="{ThemeResource SubtitleTextBlockStyle}" FontWeight="SemiBold"/>
+                        <TextBlock Text="Počty a hodnoty za položky se zásobou větší než 0 (nákupní / prodejní cena × ks)."
+                                   Style="{ThemeResource CaptionTextBlockStyle}"
+                                   Foreground="#999999"
+                                   TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <Grid ColumnSpacing="16" RowSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Všech produktů v katalogu" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{x:Bind ViewModel.TotalCatalogProductCountFormatted, Mode=OneWay}" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Produktů se zásobou na skladě" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <TextBlock Grid.Row="1" Grid.Column="1" Text="{x:Bind ViewModel.ProductLinesWithStockCountFormatted, Mode=OneWay}" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="Celkem kusů skladem" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Row="2" Grid.Column="1" Text="{x:Bind ViewModel.TotalStockUnitsFormatted, Mode=OneWay}" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Hodnota skladu (nákupní)" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Row="3" Grid.Column="1" Text="{x:Bind ViewModel.InventoryValueAtPurchaseFormatted, Mode=OneWay}" FontWeight="Bold" Foreground="#007AFF" HorizontalAlignment="Right"/>
+                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Hodnota skladu (prodejní)" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Row="4" Grid.Column="1" Text="{x:Bind ViewModel.InventoryValueAtSaleFormatted, Mode=OneWay}" FontWeight="Bold" Foreground="#34C759" HorizontalAlignment="Right"/>
+                    </Grid>
+                </StackPanel>
+            </Border>
+
             <!-- Quick Stats -->
-            <Grid Grid.Row="2" ColumnSpacing="16">
+            <Grid Grid.Row="3" ColumnSpacing="16">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="*"/>
@@ -195,7 +236,7 @@
             </Grid>
 
             <!-- Products and Payment Methods -->
-            <Grid Grid.Row="3" ColumnSpacing="16">
+            <Grid Grid.Row="4" ColumnSpacing="16">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="*"/>

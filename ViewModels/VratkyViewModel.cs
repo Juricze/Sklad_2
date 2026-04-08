@@ -37,6 +37,9 @@ namespace Sklad_2.ViewModels
 
         public bool IsReceiptFound => FoundReceipt != null;
 
+        /// <summary>Nápověda k formátu čísla účtenky (DRY s <see cref="Receipt.FormattedReceiptNumberSearchHint"/>).</summary>
+        public string ReceiptNumberSearchHint => Receipt.FormattedReceiptNumberSearchHint;
+
         public ObservableCollection<ReturnItemViewModel> ItemsToReturn { get; } = new();
 
         [ObservableProperty]
@@ -80,16 +83,17 @@ namespace Sklad_2.ViewModels
             FoundReceipt = null;
             ItemsToReturn.Clear();
 
-            if (!int.TryParse(ReceiptIdToSearch, out int receiptId))
+            if (!Receipt.TryParseFormattedReceiptNumber(ReceiptIdToSearch, out int sequence, out int year))
             {
-                StatusMessage = "Zadejte prosím platné číslo účtenky.";
+                StatusMessage = $"Neplatný formát. {Receipt.FormattedReceiptNumberSearchHint}";
                 return;
             }
 
-            var receipt = await _dataService.GetReceiptByIdAsync(receiptId);
+            var receipt = await _dataService.GetReceiptBySequenceAndYearAsync(sequence, year);
             if (receipt == null)
             {
-                StatusMessage = $"Účtenka s číslem {receiptId} nebyla nalezena.";
+                var display = $"U{sequence:D4}/{year}";
+                StatusMessage = $"Účtenka {display} nebyla nalezena.";
             }
             else
             {
@@ -297,7 +301,7 @@ namespace Sklad_2.ViewModels
                     }
                 }
 
-                StatusMessage = $"Vratka pro účtenku č. {FoundReceipt.ReceiptId} byla úspěšně vytvořena.";
+                StatusMessage = $"Vratka pro účtenku {FoundReceipt.FormattedReceiptNumber} byla úspěšně vytvořena.";
                 LastCreatedReturn = returnDocument;
                 
                 // Clear UI

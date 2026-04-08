@@ -18,13 +18,23 @@
         <!-- Search Section -->
         <StackPanel Grid.Row="0" Spacing="12" MaxWidth="400">
             <TextBlock Text="Vytvoření vratky" Style="{ThemeResource TitleTextBlockStyle}"/>
-            <TextBox Header="Zadejte číslo původní účtenky" 
+            <TextBox Header="Číslo původní účtenky"
+                     PlaceholderText="U0001/2025"
                      Text="{x:Bind ViewModel.ReceiptIdToSearch, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                      KeyDown="ReceiptIdTextBox_KeyDown"/>
+            <TextBlock Text="{x:Bind ViewModel.ReceiptNumberSearchHint, Mode=OneWay}"
+                       Style="{ThemeResource CaptionTextBlockStyle}"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       TextWrapping="Wrap"/>
             <Button Content="Najít účtenku" 
                     Command="{x:Bind ViewModel.FindReceiptCommand}" 
                     Style="{StaticResource PrimaryButtonStyle}"/>
-            <TextBlock Text="{x:Bind ViewModel.StatusMessage, Mode=OneWay}" Foreground="Red"/>
+            <!-- MaxWidth: ve StackPanelu jinak neomezená šířka → TextBlock se nezalomí a text se ořeže -->
+            <TextBlock Text="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
+                       Foreground="Red"
+                       MaxWidth="400"
+                       TextWrapping="Wrap"
+                       TextTrimming="None"/>
         </StackPanel>
 
         <!-- Return Processing Section (Visible when receipt is found) -->

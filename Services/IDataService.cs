@@ -16,6 +16,8 @@ namespace Sklad_2.Services
         Task<List<Receipt>> GetReceiptsAsync();
         Task<List<Receipt>> GetReceiptsAsync(DateTime startDate, DateTime endDate);
         Task<Receipt> GetReceiptByIdAsync(int receiptId);
+        /// <summary>Najde účtenku podle čísla zobrazeného zákazníkovi (ReceiptSequence + ReceiptYear, např. U0001/2025).</summary>
+        Task<Receipt> GetReceiptBySequenceAndYearAsync(int receiptSequence, int receiptYear);
         Task DeleteReceiptAsync(int receiptId);
         Task<int> GetNextReceiptSequenceAsync(int year);
         Task<int> GetNextReturnSequenceAsync(int year);

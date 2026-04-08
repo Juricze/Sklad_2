@@ -23,7 +23,7 @@
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
                 <NavigationViewItem Content="Tržby / Uzavírky" Tag="TrzbyUzavirky" Icon="Calculator"/>
-                <NavigationViewItem Content="Databáze" Tag="Databaze" Icon="Folder" SelectsOnInvoked="False">
+                <NavigationViewItem Content="Databáze" Tag="Databaze" Icon="Folder" SelectsOnInvoked="False" IsExpanded="True">
                     <NavigationViewItem.MenuItems>
                         <NavigationViewItem Content="Produkty (Přehled)" Tag="Produkty" Icon="Document"/>
                         <NavigationViewItem Content="Sklad (Přehled)" Tag="SkladPrehled">

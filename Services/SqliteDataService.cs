@@ -219,6 +219,15 @@ namespace Sklad_2.Services
                                  .FirstOrDefaultAsync(r => r.ReceiptId == receiptId);
         }
 
+        public async Task<Receipt> GetReceiptBySequenceAndYearAsync(int receiptSequence, int receiptYear)
+        {
+            using var context = _contextFactory.CreateDbContext();
+            return await context.Receipts
+                                 .Include(r => r.Items)
+                                 .Include(r => r.RedeemedGiftCards)
+                                 .FirstOrDefaultAsync(r => r.ReceiptSequence == receiptSequence && r.ReceiptYear == receiptYear);
+        }
+
         public async Task DeleteReceiptAsync(int receiptId)
         {
             using var context = _contextFactory.CreateDbContext();

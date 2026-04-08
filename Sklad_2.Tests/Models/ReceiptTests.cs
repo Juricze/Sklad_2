@@ -257,5 +257,40 @@ namespace Sklad_2.Tests.Models
         }
 
         #endregion
+
+        #region Parsování čísla účtenky (TryParseFormattedReceiptNumber)
+
+        [Theory]
+        [InlineData("U0001/2025", 1, 2025)]
+        [InlineData("u0423/2026", 423, 2026)]
+        [InlineData("  U0001/2025  ", 1, 2025)]
+        public void TryParseFormattedReceiptNumber_ValidInput_ParsesSequenceAndYear(string input, int expectedSeq, int expectedYear)
+        {
+            var ok = Receipt.TryParseFormattedReceiptNumber(input, out var seq, out var year);
+            Assert.True(ok);
+            Assert.Equal(expectedSeq, seq);
+            Assert.Equal(expectedYear, year);
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData("   ")]
+        [InlineData("1")]
+        [InlineData("0001")]
+        [InlineData("U1/2025")]
+        [InlineData("U001/2025")]
+        [InlineData("U00001/2025")]
+        [InlineData("U0001/25")]
+        [InlineData("U0001-2025")]
+        [InlineData("X0001/2025")]
+        [InlineData("U0000/2025")]
+        [InlineData("U0001/1999")]
+        public void TryParseFormattedReceiptNumber_InvalidInput_ReturnsFalse(string input)
+        {
+            var ok = Receipt.TryParseFormattedReceiptNumber(input, out _, out _);
+            Assert.False(ok);
+        }
+
+        #endregion
     }
 }
