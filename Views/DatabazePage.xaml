@@ -308,13 +308,17 @@
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
 
-                            <!-- Purchase Price -->
-                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Nákupní cena" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                            <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding SelectedProduct.PurchasePriceFormatted, Mode=OneWay}" HorizontalAlignment="Right"/>
+                            <!-- Purchase Price (jen administrátor) -->
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Nákupní cena" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       Visibility="{x:Bind ViewModel.IsAdmin, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                            <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding SelectedProduct.PurchasePriceFormatted, Mode=OneWay}" HorizontalAlignment="Right"
+                                       Visibility="{x:Bind ViewModel.IsAdmin, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
 
-                            <!-- Markup -->
-                            <TextBlock Grid.Row="1" Grid.Column="0" Text="Marže" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding SelectedProduct.MarkupFormatted, Mode=OneWay}" HorizontalAlignment="Right"/>
+                            <!-- Marže (jen administrátor) -->
+                            <TextBlock Grid.Row="1" Grid.Column="0" Text="Marže" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       Visibility="{x:Bind ViewModel.IsAdmin, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding SelectedProduct.MarkupFormatted, Mode=OneWay}" HorizontalAlignment="Right"
+                                       Visibility="{x:Bind ViewModel.IsAdmin, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
 
                             <!-- Sale Price (original if discounted) -->
                             <TextBlock Grid.Row="2" Grid.Column="0" Text="Prodejní cena" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>

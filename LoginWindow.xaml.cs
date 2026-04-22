@@ -217,6 +217,7 @@ namespace Sklad_2
                 UpdateProgressBar.Visibility = showProgress ? Visibility.Visible : Visibility.Collapsed;
                 UpdateNowButton.Visibility = Visibility.Collapsed;
                 ContinueWithoutUpdateButton.Visibility = Visibility.Collapsed;
+                ReleaseNotesBorder.Visibility = Visibility.Collapsed;
             });
         }
 
@@ -231,7 +232,58 @@ namespace Sklad_2
                 UpdateProgressBar.Value = 0;
                 UpdateNowButton.Visibility = Visibility.Visible;
                 ContinueWithoutUpdateButton.Visibility = Visibility.Visible;
+
+                var notes = FormatReleaseNotes(updateInfo.ReleaseNotes);
+                if (!string.IsNullOrWhiteSpace(notes))
+                {
+                    ReleaseNotesText.Text = notes;
+                    ReleaseNotesBorder.Visibility = Visibility.Visible;
+                }
+                else
+                {
+                    ReleaseNotesBorder.Visibility = Visibility.Collapsed;
+                }
             });
+        }
+
+        /// <summary>
+        /// Ořízne markdown z GitHub release notes na čitelný krátký changelog (odstrashí nadpisy a odkazy).
+        /// </summary>
+        private static string FormatReleaseNotes(string rawNotes)
+        {
+            if (string.IsNullOrWhiteSpace(rawNotes))
+                return string.Empty;
+
+            var lines = rawNotes.Replace("\r\n", "\n").Split('\n');
+            var output = new System.Text.StringBuilder();
+
+            foreach (var raw in lines)
+            {
+                var line = raw.TrimEnd();
+                if (string.IsNullOrWhiteSpace(line)) continue;
+
+                // Odstranit markdown nadpisy (#, ##, …)
+                line = System.Text.RegularExpressions.Regex.Replace(line, @"^\s*#{1,6}\s*", string.Empty);
+
+                // Zachovat odrážky, jinak přidat vlastní
+                var trimmed = line.TrimStart();
+                if (!(trimmed.StartsWith("-") || trimmed.StartsWith("*") || trimmed.StartsWith("•")))
+                {
+                    line = "• " + trimmed;
+                }
+                else
+                {
+                    // Sjednotit odrážku na • pro lepší čtení
+                    line = "• " + trimmed.TrimStart('-', '*', '•').TrimStart();
+                }
+
+                // Odstranit markdown bold/italic značky
+                line = line.Replace("**", string.Empty).Replace("__", string.Empty);
+
+                output.AppendLine(line);
+            }
+
+            return output.ToString().TrimEnd();
         }
 
         private void HideUpdateStatus()
@@ -239,6 +291,7 @@ namespace Sklad_2
             this.DispatcherQueue.TryEnqueue(() =>
             {
                 UpdateStatusPanel.Visibility = Visibility.Collapsed;
+                ReleaseNotesBorder.Visibility = Visibility.Collapsed;
             });
         }
 
@@ -255,6 +308,7 @@ namespace Sklad_2
                 UpdateProgressBar.IsIndeterminate = true;
                 UpdateNowButton.Visibility = Visibility.Collapsed;
                 ContinueWithoutUpdateButton.Visibility = Visibility.Collapsed;
+                ReleaseNotesBorder.Visibility = Visibility.Collapsed;
 
                 var progress = new Progress<int>(percent =>
                 {

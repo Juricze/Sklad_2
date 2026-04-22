@@ -67,6 +67,31 @@
                 <!-- Update status center -->
                 <StackPanel x:Name="UpdateStatusPanel" Grid.Column="1" Orientation="Vertical" HorizontalAlignment="Center" Spacing="4" Visibility="Collapsed">
                     <TextBlock x:Name="UpdateStatusText" FontSize="12" HorizontalAlignment="Center" TextWrapping="Wrap"/>
+                    <!-- Release notes (novinky v nové verzi) -->
+                    <Border x:Name="ReleaseNotesBorder"
+                            Visibility="Collapsed"
+                            MaxWidth="520"
+                            Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="12,8"
+                            Margin="0,4,0,0">
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="Novinky v nové verzi"
+                                       FontSize="11"
+                                       FontWeight="SemiBold"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            <ScrollViewer MaxHeight="140"
+                                          VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollMode="Disabled">
+                                <TextBlock x:Name="ReleaseNotesText"
+                                           FontSize="12"
+                                           TextWrapping="Wrap"
+                                           IsTextSelectionEnabled="True"/>
+                            </ScrollViewer>
+                        </StackPanel>
+                    </Border>
                     <ProgressBar x:Name="UpdateProgressBar" Width="200" Height="4" Visibility="Collapsed"/>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8">
                         <Button x:Name="UpdateNowButton" Content="Aktualizovat" Style="{StaticResource AccentButtonStyle}" FontSize="12" Padding="12,4" Visibility="Collapsed" Click="UpdateNowButton_Click"/>
