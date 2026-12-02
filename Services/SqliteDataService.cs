@@ -195,6 +195,7 @@ namespace Sklad_2.Services
         {
             using var context = _contextFactory.CreateDbContext();
             return await context.Receipts
+                                .AsNoTracking()
                                 .Include(r => r.Items)
                                 .Include(r => r.RedeemedGiftCards)
                                 .ToListAsync();
@@ -204,6 +205,7 @@ namespace Sklad_2.Services
         {
             using var context = _contextFactory.CreateDbContext();
             return await context.Receipts
+                                .AsNoTracking()
                                 .Include(r => r.Items)
                                 .Include(r => r.RedeemedGiftCards)
                                 .Where(r => r.SaleDate >= startDate && r.SaleDate <= endDate)
@@ -270,13 +272,39 @@ namespace Sklad_2.Services
         public async Task<List<Return>> GetReturnsAsync()
         {
             using var context = _contextFactory.CreateDbContext();
-            return await context.Returns.Include(r => r.Items).ToListAsync();
+            var returns = await context.Returns.AsNoTracking().Include(r => r.Items).ToListAsync();
+            await PopulateOriginalReceiptNumbersAsync(context, returns);
+            return returns;
         }
 
         public async Task<List<Return>> GetReturnsAsync(DateTime startDate, DateTime endDate)
         {
             using var context = _contextFactory.CreateDbContext();
-            return await context.Returns.Include(r => r.Items).Where(r => r.ReturnDate >= startDate && r.ReturnDate <= endDate).ToListAsync();
+            var returns = await context.Returns.AsNoTracking().Include(r => r.Items)
+                .Where(r => r.ReturnDate >= startDate && r.ReturnDate <= endDate)
+                .ToListAsync();
+            await PopulateOriginalReceiptNumbersAsync(context, returns);
+            return returns;
+        }
+
+        /// <summary>
+        /// Doplní uživatelské číslo účtenky (U0001/2025). OriginalReceiptId zůstává interní PK.
+        /// </summary>
+        private static async Task PopulateOriginalReceiptNumbersAsync(DatabaseContext context, List<Return> returns)
+        {
+            if (returns == null || returns.Count == 0) return;
+
+            var ids = returns.Select(r => r.OriginalReceiptId).Distinct().ToList();
+            var map = await context.Receipts.AsNoTracking()
+                .Where(r => ids.Contains(r.ReceiptId))
+                .Select(r => new { r.ReceiptId, r.ReceiptSequence, r.ReceiptYear })
+                .ToDictionaryAsync(x => x.ReceiptId, x => $"U{x.ReceiptSequence:D4}/{x.ReceiptYear}");
+
+            foreach (var ret in returns)
+            {
+                if (map.TryGetValue(ret.OriginalReceiptId, out var formatted))
+                    ret.OriginalReceiptNumberFormatted = formatted;
+            }
         }
 
         public async Task<int> GetTotalReturnedQuantityForProductOnReceiptAsync(int originalReceiptId, string productEan)

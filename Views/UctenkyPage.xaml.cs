@@ -21,9 +21,28 @@ namespace Sklad_2.Views
             this.InitializeComponent();
         }
 
-        private void Page_Loaded(object sender, RoutedEventArgs e)
+        private async void Page_Loaded(object sender, RoutedEventArgs e)
         {
-            ViewModel.LoadReceiptsCommand.Execute(null);
+            try
+            {
+                await ViewModel.LoadReceiptsCommand.ExecuteAsync(null);
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[UctenkyPage] Load failed: {ex}");
+                try
+                {
+                    var dialog = new ContentDialog
+                    {
+                        Title = "Chyba načtení účtenek",
+                        Content = ex.Message,
+                        CloseButtonText = "OK",
+                        XamlRoot = this.XamlRoot
+                    };
+                    await dialog.ShowAsync();
+                }
+                catch { /* ignore */ }
+            }
         }
 
         private void Filter_Checked(object sender, RoutedEventArgs e)

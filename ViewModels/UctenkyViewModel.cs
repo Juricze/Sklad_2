@@ -120,12 +120,21 @@ namespace Sklad_2.ViewModels
                         return;
                 }
 
+                // Nejdřív zruš výběr — Clear() na ObservableCollection jinak shodí TwoWay SelectedItem binding
+                SelectedReceipt = null;
                 Receipts.Clear();
                 var filteredReceipts = await _dataService.GetReceiptsAsync(startDate, endDate);
                 foreach (var receipt in filteredReceipts.OrderByDescending(r => r.SaleDate))
                 {
+                    // EF může vrátit null Items u starších záznamů — UI binding to nesnese
+                    receipt.Items ??= new System.Collections.ObjectModel.ObservableCollection<ReceiptItem>();
                     Receipts.Add(receipt);
                 }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[Uctenky] LoadReceiptsAsync failed: {ex}");
+                throw;
             }
             finally
             {

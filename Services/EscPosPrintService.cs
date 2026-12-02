@@ -804,6 +804,14 @@ namespace Sklad_2.Services
 
             commands.AddRange(new byte[] { 0x0A });
 
+            // EET 2.0 — na zákaznický doklad jen krátká zmínka (POK není povinný; detail je v náhledu/přehledu)
+            if (receipt.HasEetInfo)
+            {
+                commands.AddRange(Cp852.GetBytes("Tržba evidována v systému EET."));
+                commands.AddRange(new byte[] { 0x0A });
+                commands.AddRange(new byte[] { 0x0A });
+            }
+
             if (receipt.IsVatPayer)
             {
                 // Bold ON: ESC E 1
@@ -947,8 +955,8 @@ namespace Sklad_2.Services
             commands.AddRange(new byte[] { 0x0A });
             commands.AddRange(Cp852.GetBytes($"Datum: {returnDocument.ReturnDate:dd.MM.yyyy HH:mm}"));
             commands.AddRange(new byte[] { 0x0A });
-            // Note: OriginalReceiptId is the sequence number, display with year
-            commands.AddRange(Cp852.GetBytes($"K původní účtence č.: U{returnDocument.OriginalReceiptId:D4}/{returnDocument.ReturnDate.Year}"));
+            // OriginalReceiptId = interní PK; pro tisk použij uživatelské číslo (U0351/2026)
+            commands.AddRange(Cp852.GetBytes($"K původní účtence č.: {returnDocument.OriginalReceiptDisplay}"));
             commands.AddRange(new byte[] { 0x0A });
 
             // Left align for items: ESC a 0
@@ -1092,6 +1100,15 @@ namespace Sklad_2.Services
             }
 
             commands.AddRange(new byte[] { 0x0A });
+
+            // EET 2.0 — na zákaznický dobropis jen krátká zmínka (detail POK v náhledu/přehledu)
+            if (returnDocument.HasEetInfo)
+            {
+                commands.AddRange(Cp852.GetBytes("Vratka evidována v systému EET."));
+                commands.AddRange(new byte[] { 0x0A });
+                commands.AddRange(new byte[] { 0x0A });
+            }
+
             commands.AddRange(Cp852.GetBytes("Děkujeme za pochopení"));
             commands.AddRange(new byte[] { 0x0A });
 
@@ -1129,7 +1146,7 @@ namespace Sklad_2.Services
             // === DOCUMENT INFO ===
             sb.AppendLine(FormatLine($"Dobropis c.: {returnDocument.FormattedReturnNumber}", TextAlign.Left));
             sb.AppendLine(FormatLine($"Datum: {returnDocument.ReturnDate:dd.MM.yyyy HH:mm}", TextAlign.Left));
-            sb.AppendLine(FormatLine($"K puvodni uctence c.: U{returnDocument.OriginalReceiptId:D4}/{returnDocument.ReturnDate.Year}", TextAlign.Left));
+            sb.AppendLine(FormatLine($"K puvodni uctence c.: {returnDocument.OriginalReceiptDisplay}", TextAlign.Left));
             sb.AppendLine($"|{doubleSeparator}|");
 
             // === ITEMS ===
@@ -1177,6 +1194,13 @@ namespace Sklad_2.Services
             sb.AppendLine(FormatLine("", TextAlign.Left));
 
             sb.AppendLine($"|{separator}|");
+
+            // === EET 2.0 (zákaznický tisk / Notepad) — bez POK, jen zmínka ===
+            if (returnDocument.HasEetInfo)
+            {
+                sb.AppendLine(FormatLine("Vratka evidována v systému EET.", TextAlign.Center));
+                sb.AppendLine($"|{separator}|");
+            }
 
             // === FOOTER ===
             if (!string.IsNullOrWhiteSpace(returnDocument.ShopAddress))
@@ -1371,6 +1395,13 @@ namespace Sklad_2.Services
 
             sb.AppendLine($"|{separator}|");
 
+            // === EET 2.0 (zákaznický tisk / Notepad) — bez POK, jen zmínka ===
+            if (receipt.HasEetInfo)
+            {
+                sb.AppendLine(FormatLine("Tržba evidována v systému EET.", TextAlign.Center));
+                sb.AppendLine($"|{separator}|");
+            }
+
             // === FOOTER ===
             if (!string.IsNullOrWhiteSpace(receipt.ShopAddress))
             {
@@ -1407,6 +1438,10 @@ namespace Sklad_2.Services
 
             // Use UTF-8 with BOM for proper encoding of Czech characters in Notepad
             await File.WriteAllTextAsync(tempPath, previewText, new System.Text.UTF8Encoding(true));
+            using (var fs = new FileStream(tempPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                fs.Flush(true); // Win10 file flush
+            }
 
             // Open in Notepad
             Process.Start(new ProcessStartInfo

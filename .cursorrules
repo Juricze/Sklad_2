@@ -360,15 +360,17 @@ private void RefreshItems()
    ```
 4. **Bezpečnostní síť**: Pre-build script `Scripts/CheckDatabaseChanges.ps1` detekuje nové `ObservableProperty` bez migrace
 5. **Změny vyžadující schema version update**:
-   - Přidání/odebrání sloupce v modelu (`ObservableProperty`)
-   - Změna typu sloupce
-   - Přidání nové entity/tabulky
-   - Změna primary key nebo indexů
+ - Přidání/odebrání sloupce v modelu (`ObservableProperty`)
+ - Změna typu sloupce
+ - Přidání nové entity/tabulky
+ - Změna primary key nebo indexů
 6. **Schema version update proces**:
-   - Zvýš `CURRENT_SCHEMA_VERSION` v `DatabaseMigrationService.cs`
-   - Přidej novou `ApplyMigration_VX_Description` metodu
-   - Přidej case do `ApplyMigrationAsync`
-   - Aktualizuj `GetMigrationDescription`
+ - Zvýš `CURRENT_SCHEMA_VERSION` v `DatabaseMigrationService.cs`
+ - Aktualizuj soubor `schema.version` ve rootu (stejné číslo — pojistka update/downgrade)
+ - Přidej novou `ApplyMigration_VX_Description` metodu
+ - Přidej case do `ApplyMigrationAsync`
+ - Aktualizuj `GetMigrationDescription`
+ - Při **breaking** migraci (drop/rename/…): přidej prázdný `schema.breaking` do publish (Content CopyToOutputDirectory)
 
 **Terminologie**: "Migrace" = schema version update + SQL commands pro změnu struktury
 
@@ -609,6 +611,25 @@ Assert.Throws<TException>(() => code);
 ```
 
 **Více info**: `Sklad_2.Tests/README.md`
+
+---
+
+## 🛡️ KRITICKÉ: Error dialogy — appka NESMÍ padat
+
+Každá uživatelská akce (`async void` click/handler, EET, tisk, uzávěrka…) musí mít `try/catch`.
+V `catch` ukaž **ContentDialog** (nebo InfoBar); dialog o chybě dialogu loguj a spolkně.
+Vedlejší selhání (EET offline) nesmí shodit prodej / uzávěrku / hlavní tok.
+Detail: `.cursor/rules/error-dialogs-no-crash.mdc`
+
+---
+
+## 🔄 Update / Downgrade + DB schema
+
+- **Changelog** v GitHub release `body` je povinný (login box „Novinky“).
+- Publish obsahuje `schema.version` (= `CURRENT_SCHEMA_VERSION`). Při změně schema **aktualizuj oboje**.
+- Downgrade na login = předchozí GitHub release, **DB se nemění**. Additive migrace (ADD COLUMN) jsou OK i po downgrade.
+- **Breaking DB změna** (drop/rename/změna významu): přidej do publish soubor `schema.breaking` (prázdný marker). Pak downgrade na starší `schema.version` než má DB **zablokuje** updater a DB nechá nedotčenou.
+- Preferuj additive migrace. Breaking jen když nutně — a vždy s `schema.breaking`.
 
 ---
 

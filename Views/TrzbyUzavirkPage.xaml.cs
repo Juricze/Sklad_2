@@ -1,7 +1,9 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Sklad_2.Models.Eet;
 using Sklad_2.Services;
+using Sklad_2.Services.Eet;
 using Sklad_2.ViewModels;
 using System;
 using System.Diagnostics;
@@ -12,11 +14,13 @@ namespace Sklad_2.Views
     public sealed partial class TrzbyUzavirkPage : Page
     {
         public TrzbyUzavirkViewModel ViewModel { get; }
+        private readonly IEetRegistrationService _eetRegistration;
 
         public TrzbyUzavirkPage()
         {
             var app = Application.Current as App;
             ViewModel = app.Services.GetService(typeof(TrzbyUzavirkViewModel)) as TrzbyUzavirkViewModel;
+            _eetRegistration = app.Services.GetService(typeof(IEetRegistrationService)) as IEetRegistrationService;
 
             this.InitializeComponent();
 
@@ -59,6 +63,9 @@ namespace Sklad_2.Views
         {
             try
             {
+                // Informativní EET text jen do stávajícího dialogu — ne nový dialog, neblokuje CloseTodayAsync
+                var eetNote = await BuildEetPendingNoteAsync().ConfigureAwait(true);
+
                 var dialog = new ContentDialog
                 {
                     Title = "Uzavřít den",
@@ -66,7 +73,8 @@ namespace Sklad_2.Views
                               $"Hotovost: {ViewModel.TodayCashSalesFormatted}\n" +
                               $"Karta: {ViewModel.TodayCardSalesFormatted}\n" +
                               $"Celkem: {ViewModel.TodayTotalSalesFormatted}\n\n" +
-                              $"Po uzavření nebude možné provádět prodeje a vratky pro tento den.",
+                              $"Po uzavření nebude možné provádět prodeje a vratky pro tento den." +
+                              eetNote,
                     PrimaryButtonText = "Uzavřít",
                     CloseButtonText = "Zrušit",
                     DefaultButton = ContentDialogButton.Close,
@@ -77,6 +85,7 @@ namespace Sklad_2.Views
 
                 if (result == ContentDialogResult.Primary)
                 {
+                    // Posloupnost uzavírky beze změny
                     var (success, message, dailyClose) = await ViewModel.CloseTodayAsync();
 
                     if (success)
@@ -217,6 +226,70 @@ namespace Sklad_2.Views
             {
                 Debug.WriteLine($"TrzbyUzavirkPage: Error exporting: {ex.Message}");
             }
+        }
+
+        /// <summary>
+        /// Text do potvrzovacího dialogu uzávěrky. Při chybě EET vrací prázdný řetězec — uzávěrka musí jít vždy.
+        /// </summary>
+        private async Task<string> BuildEetPendingNoteAsync()
+        {
+            try
+            {
+                if (_eetRegistration == null)
+                    return string.Empty;
+
+                var info = await _eetRegistration.GetPendingDeadlineSummaryAsync().ConfigureAwait(true);
+                if (info == null || info.UnsentCount <= 0)
+                    return string.Empty;
+
+                var countLabel = info.UnsentCount switch
+                {
+                    1 => "1 doklad je stále bez POK",
+                    >= 2 and <= 4 => $"{info.UnsentCount} doklady jsou stále bez POK",
+                    _ => $"{info.UnsentCount} dokladů je stále bez POK"
+                };
+
+                string deadlineLine;
+                if (info.IsPastDeadline || info.OverdueCount > 0)
+                {
+                    deadlineLine =
+                        $"Termín 48 h už uplynul — mělo být odesláno do {info.EarliestDeadline:dd.MM.yyyy HH:mm}.";
+                }
+                else
+                {
+                    deadlineLine =
+                        $"Nejpozději odeslat do {info.EarliestDeadline:dd.MM.yyyy HH:mm} " +
+                        $"({FormatRemainingCzech(info.RemainingUntilDeadline)}).";
+                }
+
+                return "\n\n" +
+                       "──────────────\n" +
+                       $"⚠️ EET: {countLabel} (neodesláno do evidence).\n" +
+                       $"{deadlineLine}\n\n" +
+                       "Uzávěrku to neblokuje — můžete pokračovat. Odeslání doběhne automaticky na pozadí.";
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"TrzbyUzavirkPage: EET note skipped: {ex.Message}");
+                return string.Empty;
+            }
+        }
+
+        private static string FormatRemainingCzech(TimeSpan remaining)
+        {
+            if (remaining.TotalMinutes < 1)
+                return "zbývá méně než 1 min";
+
+            var hours = (int)remaining.TotalHours;
+            var minutes = remaining.Minutes;
+
+            if (hours <= 0)
+                return $"zbývá {minutes} min";
+
+            if (minutes == 0)
+                return $"zbývá {hours} h";
+
+            return $"zbývá {hours} h {minutes} min";
         }
     }
 }

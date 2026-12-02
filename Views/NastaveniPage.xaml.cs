@@ -25,6 +25,9 @@ namespace Sklad_2.Views
             CategoryVM = ((App)Application.Current).Services.GetRequiredService<CategoryManagementViewModel>();
             UserMgmtVM = ((App)Application.Current).Services.GetRequiredService<UserManagementViewModel>();
 
+            // Po relogu / LoadSettings — vždy napojit na aktuální CurrentSettings před bindem
+            ViewModel.SyncFromCurrentSettings();
+
             this.InitializeComponent();
 
             // Connect UserMgmtVM dialog handlers
@@ -45,6 +48,7 @@ namespace Sklad_2.Views
                 CategoriesPanel.Visibility = tag == "Categories" ? Visibility.Visible : Visibility.Collapsed;
                 UsersPanel.Visibility = tag == "Users" ? Visibility.Visible : Visibility.Collapsed;
                 SystemSettingsPanel.Visibility = tag == "System" ? Visibility.Visible : Visibility.Collapsed;
+                EetSettingsPanel.Visibility = tag == "Eet" ? Visibility.Visible : Visibility.Collapsed;
                 AboutPanel.Visibility = tag == "About" ? Visibility.Visible : Visibility.Collapsed;
 
                 // Load users when Users panel is shown

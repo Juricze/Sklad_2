@@ -16,6 +16,7 @@
             </ResourceDictionary.MergedDictionaries>
             <converters:EnumToBooleanConverter x:Key="EnumToBooleanConverter"/>
             <converters:NullToVisibilityConverter x:Key="NullToVisibilityConverter"/>
+            <converters:BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
         </ResourceDictionary>
     </Page.Resources>
     <Grid Padding="24" ColumnSpacing="24">
@@ -58,10 +59,12 @@
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="1.2*"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="Datum" FontWeight="Bold"/>
                             <TextBlock Grid.Column="1" Text="Celkem vráceno" FontWeight="Bold"/>
                             <TextBlock Grid.Column="2" Text="Původní účtenka" FontWeight="Bold"/>
+                            <TextBlock Grid.Column="3" Text="EET" FontWeight="Bold"/>
                         </Grid>
                     </DataTemplate>
                 </ListView.HeaderTemplate>
@@ -72,11 +75,14 @@
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="1.2*"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="{x:Bind ReturnDateFormatted}" VerticalAlignment="Center"/>
                             <!-- DRY: Use AmountToRefund (after loyalty discount) -->
                             <TextBlock Grid.Column="1" Text="{x:Bind AmountToRefundFormatted}" VerticalAlignment="Center"/>
-                            <TextBlock Grid.Column="2" Text="{x:Bind OriginalReceiptId}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="2" Text="{x:Bind OriginalReceiptDisplay}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="3" Text="{x:Bind EetStatusText}" VerticalAlignment="Center" FontSize="12"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                         </Grid>
                     </DataTemplate>
                 </ListView.ItemTemplate>
@@ -113,7 +119,24 @@
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
                         <TextBlock Grid.Column="0" Text="Původní účtenka:" FontWeight="Bold"/>
-                        <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.SelectedReturn.OriginalReceiptId, Mode=OneWay}"/>
+                        <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.SelectedReturn.OriginalReceiptDisplay, Mode=OneWay}"/>
+                    </Grid>
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="EET:" FontWeight="Bold"/>
+                        <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.SelectedReturn.EetStatusText, Mode=OneWay}"/>
+                    </Grid>
+                    <Grid ColumnSpacing="12"
+                          Visibility="{x:Bind ViewModel.SelectedReturn.HasEetPok, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="POK:" FontWeight="Bold"/>
+                        <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.SelectedReturn.EetPokFormatted, Mode=OneWay}" TextWrapping="Wrap"/>
                     </Grid>
 
                     <ListView ItemsSource="{x:Bind ViewModel.SelectedReturn.Items, Mode=OneWay}" Margin="0,12,0,0" SelectionMode="None">

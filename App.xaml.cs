@@ -45,6 +45,28 @@ namespace Sklad_2
             System.Diagnostics.Debug.WriteLine($"UNHANDLED EXCEPTION: {e.Message}");
             System.Diagnostics.Debug.WriteLine($"Exception: {e.Exception}");
             System.Diagnostics.Debug.WriteLine($"StackTrace: {e.Exception?.StackTrace}");
+
+            // Persist crash for diagnosis (VS often breaks only in App.g.i.cs without useful message)
+            try
+            {
+                var dir = System.IO.Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "Sklad_2_Data");
+                System.IO.Directory.CreateDirectory(dir);
+                var path = System.IO.Path.Combine(dir, "crash.log");
+                var text =
+                    $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {e.Message}{Environment.NewLine}" +
+                    $"{e.Exception}{Environment.NewLine}" +
+                    $"{e.Exception?.StackTrace}{Environment.NewLine}" +
+                    $"----{Environment.NewLine}";
+                System.IO.File.AppendAllText(path, text);
+                using (var fs = new System.IO.FileStream(path, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.ReadWrite))
+                {
+                    fs.Flush(true);
+                }
+            }
+            catch { /* ignore logging failures */ }
+
             e.Handled = false; // Let it crash to see the error
         }
 
@@ -128,6 +150,8 @@ namespace Sklad_2
             services.AddSingleton<IGiftCardService, GiftCardService>();
             services.AddSingleton<IUpdateService, UpdateService>();
             services.AddSingleton<IProductImageService, ProductImageService>();
+            services.AddSingleton<Services.Eet.IEetService, Services.Eet.EetService>();
+            services.AddSingleton<Services.Eet.IEetRegistrationService, Services.Eet.EetRegistrationService>();
             services.AddSingleton<IAuthService>(sp => new AuthService(
                 sp.GetRequiredService<IMessenger>(),
                 sp.GetRequiredService<IDataService>()));
@@ -144,7 +168,8 @@ namespace Sklad_2
                 sp.GetRequiredService<IGiftCardService>(),
                 sp.GetRequiredService<IPrintService>(),
                 sp.GetRequiredService<IProductImageService>(),
-                sp.GetRequiredService<IDbContextFactory<DatabaseContext>>()));
+                sp.GetRequiredService<IDbContextFactory<DatabaseContext>>(),
+                sp.GetRequiredService<Services.Eet.IEetRegistrationService>()));
             services.AddSingleton<PrijemZboziViewModel>(sp => new PrijemZboziViewModel(
                 sp.GetRequiredService<IDataService>(),
                 sp.GetRequiredService<IAuthService>()));
@@ -159,7 +184,9 @@ namespace Sklad_2
                 sp.GetRequiredService<IPrintService>(),
                 sp.GetRequiredService<IDataService>(),
                 sp.GetRequiredService<IMessenger>(),
-                sp.GetRequiredService<IAuthService>()));
+                sp.GetRequiredService<IAuthService>(),
+                sp.GetRequiredService<Services.Eet.IEetService>(),
+                sp.GetRequiredService<Services.Eet.IEetRegistrationService>()));
             services.AddSingleton<UctenkyViewModel>();
             services.AddSingleton<VratkyPrehledViewModel>();
             services.AddSingleton<NovyProduktViewModel>(sp => new NovyProduktViewModel(
@@ -177,7 +204,8 @@ namespace Sklad_2
                 sp.GetRequiredService<ISettingsService>(),
                 sp.GetRequiredService<IMessenger>(),
                 sp.GetRequiredService<IAuthService>(),
-                sp.GetRequiredService<IDbContextFactory<DatabaseContext>>()));
+                sp.GetRequiredService<IDbContextFactory<DatabaseContext>>(),
+                sp.GetRequiredService<Services.Eet.IEetRegistrationService>()));
             services.AddSingleton<TrzbyUzavirkViewModel>(sp => new TrzbyUzavirkViewModel(
                 sp.GetRequiredService<IDailyCloseService>(),
                 sp.GetRequiredService<IAuthService>(),
@@ -188,7 +216,9 @@ namespace Sklad_2
                 sp.GetRequiredService<ISettingsService>(),
                 sp.GetRequiredService<IPrintService>(),
                 sp.GetRequiredService<IDailyCloseService>(),
-                sp.GetRequiredService<IMessenger>()));
+                sp.GetRequiredService<IMessenger>(),
+                sp.GetRequiredService<Services.Eet.IEetRegistrationService>(),
+                sp.GetRequiredService<Services.Eet.IEetService>()));
             services.AddSingleton<BrandManagementViewModel>(sp => new BrandManagementViewModel(
                 sp.GetRequiredService<IDataService>()));
             services.AddSingleton<CategoryManagementViewModel>();

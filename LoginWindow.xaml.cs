@@ -2,12 +2,16 @@ using System;
 using System.Diagnostics;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using CommunityToolkit.Mvvm.Messaging;
+using Sklad_2.Messages;
 using Sklad_2.Services;
 using Sklad_2.ViewModels;
 using Sklad_2.Views.Dialogs;
 using Microsoft.UI.Dispatching;
+using Windows.UI;
 
 namespace Sklad_2
 {
@@ -17,8 +21,10 @@ namespace Sklad_2
         private readonly IAuthService _authService;
         private readonly ISettingsService _settingsService;
         private readonly IUpdateService _updateService;
+        private readonly IDatabaseMigrationService _migrationService;
         private DispatcherTimer _timer;
         private UpdateInfo _pendingUpdate;
+        private UpdateInfo _previousRelease;
 
         public LoginWindow()
         {
@@ -27,10 +33,13 @@ namespace Sklad_2
             _authService = serviceProvider.GetRequiredService<IAuthService>();
             _settingsService = serviceProvider.GetRequiredService<ISettingsService>();
             _updateService = serviceProvider.GetRequiredService<IUpdateService>();
+            _migrationService = serviceProvider.GetRequiredService<IDatabaseMigrationService>();
 
             this.InitializeComponent();
             LoginGrid.DataContext = this;
             ExtendsContentIntoTitleBar = true;
+            // Bílý obsah + ExtendsContentIntoTitleBar → systémový ✕ byl skoro neviditelný (světlá ikona na bílé).
+            ConfigureTitleBarButtons();
 
             // Set version text
             VersionText.Text = $"Verze: {_updateService.CurrentVersion}";
@@ -50,11 +59,29 @@ namespace Sklad_2
             this.Closed += LoginWindow_Closed;
         }
 
+        private void ConfigureTitleBarButtons()
+        {
+            var titleBar = AppWindow.TitleBar;
+            titleBar.ButtonBackgroundColor = Colors.Transparent;
+            titleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
+            titleBar.ButtonForegroundColor = Colors.Black;
+            titleBar.ButtonInactiveForegroundColor = Color.FromArgb(255, 128, 128, 128);
+            titleBar.ButtonHoverBackgroundColor = Color.FromArgb(24, 0, 0, 0);
+            titleBar.ButtonHoverForegroundColor = Colors.Black;
+            titleBar.ButtonPressedBackgroundColor = Color.FromArgb(40, 0, 0, 0);
+            titleBar.ButtonPressedForegroundColor = Colors.Black;
+        }
+
         private void LoginWindow_Loaded(object sender, RoutedEventArgs e)
         {
             this.DispatcherQueue.TryEnqueue(async () =>
             {
                 await _settingsService.LoadSettingsAsync();
+                await Task.Delay(100); // Win10 file flush
+                // Obnov singleton ViewModely, které drží Settings / odvozené UI
+                WeakReferenceMessenger.Default.Send(new SettingsChangedMessage());
+                await Task.Delay(200);
+
                 await ViewModel.LoadUsersAsync();
                 _timer.Start();
                 UpdateDateTime(); // Initial update
@@ -166,45 +193,42 @@ namespace Sklad_2
             }
         }
 
-        // ========== UPDATE MANAGEMENT ==========
+        // ========== UPDATE / DOWNGRADE MANAGEMENT ==========
 
         private async Task CheckForUpdatesAsync()
         {
             try
             {
-                // Show checking status
                 ShowUpdateStatus("Kontroluji aktualizace...", showProgress: false);
-
-                // Small delay for UI to render
                 await Task.Delay(500);
 
-                var updateInfo = await _updateService.CheckForUpdatesAsync();
+                var updateTask = _updateService.CheckForUpdatesAsync();
+                var previousTask = _updateService.GetPreviousReleaseAsync();
+                await Task.WhenAll(updateTask, previousTask).ConfigureAwait(true);
 
+                var updateInfo = await updateTask.ConfigureAwait(true);
+                _previousRelease = await previousTask.ConfigureAwait(true);
+
+                // Offline / GitHub nedostupný — nesmíme lhát „Máte aktuální verzi“
                 if (updateInfo == null)
                 {
-                    // Failed to check - hide status
-                    HideUpdateStatus();
+                    ShowUpdateCheckFailedFooter();
                     return;
                 }
 
                 if (updateInfo.IsNewerVersion && !string.IsNullOrEmpty(updateInfo.DownloadUrl))
                 {
-                    // New version available
                     _pendingUpdate = updateInfo;
                     ShowUpdateAvailable(updateInfo);
+                    return;
                 }
-                else
-                {
-                    // No update available - hide after delay
-                    ShowUpdateStatus("✓ Aplikace je aktuální", showProgress: false);
-                    await Task.Delay(2000);
-                    HideUpdateStatus();
-                }
+
+                ShowCurrentVersionFooter();
             }
             catch (Exception ex)
             {
                 Debug.WriteLine($"Update check failed: {ex.Message}");
-                HideUpdateStatus();
+                ShowUpdateCheckFailedFooter();
             }
         }
 
@@ -213,10 +237,11 @@ namespace Sklad_2
             this.DispatcherQueue.TryEnqueue(() =>
             {
                 UpdateStatusPanel.Visibility = Visibility.Visible;
-                UpdateStatusText.Text = message;
+                SetUpdateStatusVisual(message, showGreenCheck: false);
                 UpdateProgressBar.Visibility = showProgress ? Visibility.Visible : Visibility.Collapsed;
                 UpdateNowButton.Visibility = Visibility.Collapsed;
                 ContinueWithoutUpdateButton.Visibility = Visibility.Collapsed;
+                DowngradeButton.Visibility = Visibility.Collapsed;
                 ReleaseNotesBorder.Visibility = Visibility.Collapsed;
             });
         }
@@ -226,12 +251,16 @@ namespace Sklad_2
             this.DispatcherQueue.TryEnqueue(() =>
             {
                 UpdateStatusPanel.Visibility = Visibility.Visible;
-                UpdateStatusText.Text = $"📦 Dostupná nová verze: {updateInfo.Version}";
+                SetUpdateStatusVisual($"📦 Dostupná nová verze: {updateInfo.Version}", showGreenCheck: false);
                 UpdateProgressBar.Visibility = Visibility.Collapsed;
                 UpdateProgressBar.IsIndeterminate = false;
                 UpdateProgressBar.Value = 0;
                 UpdateNowButton.Visibility = Visibility.Visible;
                 ContinueWithoutUpdateButton.Visibility = Visibility.Visible;
+                DowngradeButton.Visibility = _previousRelease != null ? Visibility.Visible : Visibility.Collapsed;
+                DowngradeButton.Content = _previousRelease != null
+                    ? $"Downgrade na {_previousRelease.Version}"
+                    : "Downgrade";
 
                 var notes = FormatReleaseNotes(updateInfo.ReleaseNotes);
                 if (!string.IsNullOrWhiteSpace(notes))
@@ -244,6 +273,68 @@ namespace Sklad_2
                     ReleaseNotesBorder.Visibility = Visibility.Collapsed;
                 }
             });
+        }
+
+        /// <summary>
+        /// Uprostřed: zelená ✔️ + Máte aktuální verzi - Downgrade možný/není možný.
+        /// Vpravo tlačítko jen když je downgrade možný.
+        /// </summary>
+        private void ShowCurrentVersionFooter()
+        {
+            this.DispatcherQueue.TryEnqueue(ApplyCurrentVersionFooterUi);
+        }
+
+        private void ShowUpdateCheckFailedFooter()
+        {
+            this.DispatcherQueue.TryEnqueue(() =>
+            {
+                _previousRelease = null;
+                UpdateStatusPanel.Visibility = Visibility.Visible;
+                SetUpdateStatusVisual(
+                    "Nepodařilo se zkontrolovat aktualizace (nejste online?).",
+                    showGreenCheck: false);
+                UpdateStatusText.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(
+                    Windows.UI.Color.FromArgb(255, 255, 149, 0)); // oranžová upozornění
+                UpdateProgressBar.Visibility = Visibility.Collapsed;
+                UpdateNowButton.Visibility = Visibility.Collapsed;
+                ContinueWithoutUpdateButton.Visibility = Visibility.Collapsed;
+                DowngradeButton.Visibility = Visibility.Collapsed;
+                ReleaseNotesBorder.Visibility = Visibility.Collapsed;
+            });
+        }
+
+        private void ApplyCurrentVersionFooterUi()
+        {
+            var canDowngrade = _previousRelease != null && !string.IsNullOrEmpty(_previousRelease.DownloadUrl);
+
+            UpdateStatusPanel.Visibility = Visibility.Visible;
+            SetUpdateStatusVisual(
+                canDowngrade
+                    ? "Máte aktuální verzi - Downgrade možný."
+                    : "Máte aktuální verzi - Downgrade není možný.",
+                showGreenCheck: true);
+            // Obnovit běžnou barvu textu (po případné chybě kontroly)
+            UpdateStatusText.ClearValue(TextBlock.ForegroundProperty);
+            UpdateProgressBar.Visibility = Visibility.Collapsed;
+            UpdateNowButton.Visibility = Visibility.Collapsed;
+            ContinueWithoutUpdateButton.Visibility = Visibility.Collapsed;
+            ReleaseNotesBorder.Visibility = Visibility.Collapsed;
+
+            if (canDowngrade)
+            {
+                DowngradeButton.Visibility = Visibility.Visible;
+                DowngradeButton.Content = $"Downgrade na {_previousRelease.Version}";
+            }
+            else
+            {
+                DowngradeButton.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        private void SetUpdateStatusVisual(string message, bool showGreenCheck)
+        {
+            UpdateStatusIcon.Visibility = showGreenCheck ? Visibility.Visible : Visibility.Collapsed;
+            UpdateStatusText.Text = message;
         }
 
         /// <summary>
@@ -290,8 +381,14 @@ namespace Sklad_2
         {
             this.DispatcherQueue.TryEnqueue(() =>
             {
-                UpdateStatusPanel.Visibility = Visibility.Collapsed;
                 ReleaseNotesBorder.Visibility = Visibility.Collapsed;
+                UpdateNowButton.Visibility = Visibility.Collapsed;
+                ContinueWithoutUpdateButton.Visibility = Visibility.Collapsed;
+                ContinueWithoutUpdateButton.Content = "Pokračovat";
+                UpdateProgressBar.Visibility = Visibility.Collapsed;
+
+                // Po „Pokračovat“ u update: zpět na řádek aktuální verze + pojistka
+                ApplyCurrentVersionFooterUi();
             });
         }
 
@@ -302,58 +399,154 @@ namespace Sklad_2
 
             try
             {
-                // Show downloading status
-                UpdateStatusText.Text = "Stahuji aktualizaci...";
-                UpdateProgressBar.Visibility = Visibility.Visible;
-                UpdateProgressBar.IsIndeterminate = true;
-                UpdateNowButton.Visibility = Visibility.Collapsed;
-                ContinueWithoutUpdateButton.Visibility = Visibility.Collapsed;
-                ReleaseNotesBorder.Visibility = Visibility.Collapsed;
-
-                var progress = new Progress<int>(percent =>
-                {
-                    this.DispatcherQueue.TryEnqueue(() =>
-                    {
-                        UpdateProgressBar.IsIndeterminate = false;
-                        UpdateProgressBar.Value = percent;
-                        UpdateStatusText.Text = $"Stahuji aktualizaci... {percent}%";
-                    });
-                });
-
-                bool success = await _updateService.DownloadAndInstallUpdateAsync(_pendingUpdate, progress);
-
-                if (success)
-                {
-                    // Update successful - app will restart
-                    UpdateStatusText.Text = "✓ Aktualizace připravena. Aplikace se nyní restartuje...";
-                    UpdateProgressBar.Visibility = Visibility.Collapsed;
-
-                    // Wait a moment for user to see the message
-                    await Task.Delay(2000);
-
-                    // Close app - batch script will restart it
-                    Environment.Exit(0);
-                }
-                else
-                {
-                    // Download failed
-                    UpdateStatusText.Text = "❌ Chyba při stahování aktualizace";
-                    UpdateProgressBar.Visibility = Visibility.Collapsed;
-                    ContinueWithoutUpdateButton.Visibility = Visibility.Visible;
-                }
+                await RunInstallFlowAsync(_pendingUpdate, isDowngrade: false);
             }
             catch (Exception ex)
             {
                 Debug.WriteLine($"Update download failed: {ex.Message}");
-                UpdateStatusText.Text = "❌ Chyba při stahování aktualizace";
+                await ShowInstallErrorDialogAsync("Chyba aktualizace",
+                    "Stažení / instalace aktualizace selhala.\n\n" + ex.Message +
+                    "\n\nAplikace pokračuje — můžete zkusit znovu nebo Pokračovat bez update.");
+                RestoreButtonsAfterFailedInstall();
+            }
+        }
+
+        private async void DowngradeButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_previousRelease == null)
+                return;
+
+            try
+            {
+                var confirm = new ContentDialog
+                {
+                    Title = $"Vrátit na {_previousRelease.Version}?",
+                    Content =
+                        $"Nainstaluje se předchozí verze programu {_previousRelease.Version}.\n\n" +
+                        "• Databáze a nastavení se NEMĚNÍ (zůstanou beze změny).\n" +
+                        "• Po restartu login znovu nabídne novější verzi — tu můžete přeskočit (Pokračovat).\n" +
+                        "• Používejte jen když nová verze dělá problém.\n\n" +
+                        "Opravdu pokračovat?",
+                    PrimaryButtonText = "Ano, vrátit verzi",
+                    CloseButtonText = "Zrušit",
+                    DefaultButton = ContentDialogButton.Close,
+                    XamlRoot = this.Content?.XamlRoot
+                };
+
+                var result = await confirm.ShowAsync();
+                if (result != ContentDialogResult.Primary)
+                    return;
+
+                await RunInstallFlowAsync(_previousRelease, isDowngrade: true);
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"Downgrade failed: {ex.Message}");
+                await ShowInstallErrorDialogAsync("Chyba návratu verze",
+                    "Návrat na předchozí verzi selhal.\n\n" + ex.Message +
+                    "\n\nAplikace pokračuje. Databáze nebyla změněna.");
+                RestoreButtonsAfterFailedInstall();
+            }
+        }
+
+        private async Task RunInstallFlowAsync(UpdateInfo target, bool isDowngrade)
+        {
+            UpdateStatusText.Text = isDowngrade
+                ? $"Stahuji předchozí verzi {target.Version}..."
+                : "Stahuji aktualizaci...";
+            UpdateProgressBar.Visibility = Visibility.Visible;
+            UpdateProgressBar.IsIndeterminate = true;
+            UpdateNowButton.Visibility = Visibility.Collapsed;
+            ContinueWithoutUpdateButton.Visibility = Visibility.Collapsed;
+            DowngradeButton.Visibility = Visibility.Collapsed;
+            ReleaseNotesBorder.Visibility = Visibility.Collapsed;
+
+            var progress = new Progress<int>(percent =>
+            {
+                this.DispatcherQueue.TryEnqueue(() =>
+                {
+                    UpdateProgressBar.IsIndeterminate = false;
+                    UpdateProgressBar.Value = percent;
+                    UpdateStatusText.Text = isDowngrade
+                        ? $"Stahuji {target.Version}... {percent}%"
+                        : $"Stahuji aktualizaci... {percent}%";
+                });
+            });
+
+            int? dbSchema = null;
+            try
+            {
+                dbSchema = await _migrationService.GetCurrentSchemaVersionAsync();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"LoginWindow: DB schema read failed (continuing): {ex.Message}");
+            }
+
+            var installResult = await _updateService.DownloadAndInstallUpdateAsync(target, progress, dbSchema);
+
+            if (installResult.Success)
+            {
+                UpdateStatusText.Text = isDowngrade
+                    ? $"✓ Verze {target.Version} připravena. Aplikace se restartuje..."
+                    : "✓ Aktualizace připravena. Aplikace se nyní restartuje...";
                 UpdateProgressBar.Visibility = Visibility.Collapsed;
-                ContinueWithoutUpdateButton.Visibility = Visibility.Visible;
+                await Task.Delay(2000);
+                Environment.Exit(0);
+                return;
+            }
+
+            UpdateProgressBar.Visibility = Visibility.Collapsed;
+            UpdateStatusText.Text = installResult.BlockedBySchema
+                ? "❌ Návrat verze zablokován (schema DB)"
+                : "❌ Chyba při stahování / instalaci";
+
+            await ShowInstallErrorDialogAsync(
+                installResult.BlockedBySchema ? "Nelze vrátit verzi" : "Chyba instalace",
+                (installResult.ErrorMessage ?? "Neznámá chyba.") +
+                "\n\nAplikace pokračuje. Databáze nebyla změněna.");
+
+            RestoreButtonsAfterFailedInstall();
+        }
+
+        private void RestoreButtonsAfterFailedInstall()
+        {
+            ContinueWithoutUpdateButton.Visibility = Visibility.Visible;
+            ContinueWithoutUpdateButton.Content = "Pokračovat";
+            if (_pendingUpdate != null)
+                UpdateNowButton.Visibility = Visibility.Visible;
+            if (_previousRelease != null)
+            {
+                DowngradeButton.Visibility = Visibility.Visible;
+                DowngradeButton.Content = $"Downgrade na {_previousRelease.Version}";
+            }
+        }
+
+        private async Task ShowInstallErrorDialogAsync(string title, string message)
+        {
+            try
+            {
+                var xamlRoot = this.Content?.XamlRoot;
+                if (xamlRoot == null)
+                    return;
+
+                var dialog = new ContentDialog
+                {
+                    Title = title,
+                    Content = message,
+                    CloseButtonText = "OK",
+                    XamlRoot = xamlRoot
+                };
+                await dialog.ShowAsync();
+            }
+            catch (Exception dialogEx)
+            {
+                Debug.WriteLine($"LoginWindow: error dialog failed: {dialogEx.Message}");
             }
         }
 
         private void ContinueWithoutUpdateButton_Click(object sender, RoutedEventArgs e)
         {
-            // User chose to continue without updating
             HideUpdateStatus();
             _pendingUpdate = null;
         }

@@ -230,5 +230,53 @@ namespace Sklad_2.Models
 
         [ObservableProperty]
         private ObservableCollection<ReceiptItem> items;
+
+        // --- EET 2.0 (schema V26) ---
+
+        /// <summary>Stav evidence vůči EET (<see cref="Eet.EetRegistrationStatus"/> jako int).</summary>
+        [ObservableProperty]
+        private int eetStatus;
+
+        /// <summary>Potvrzovací kód POK (null dokud nepřijde).</summary>
+        [ObservableProperty]
+        private string eetPok;
+
+        /// <summary>UUID posledního pokusu o odeslání.</summary>
+        [ObservableProperty]
+        private string eetMessageUuid;
+
+        /// <summary>První pokus o odeslání (pro kontrolu 48 h).</summary>
+        [ObservableProperty]
+        private DateTime? eetFirstAttemptAt;
+
+        /// <summary>Poslední pokus o odeslání.</summary>
+        [ObservableProperty]
+        private DateTime? eetLastAttemptAt;
+
+        /// <summary>Počet pokusů o odeslání.</summary>
+        [ObservableProperty]
+        private int eetAttemptCount;
+
+        /// <summary>Poslední chybová / stavová zpráva EET.</summary>
+        [ObservableProperty]
+        private string eetErrorMessage;
+
+        /// <summary>True pokud máme POK k zobrazení / tisku.</summary>
+        public bool HasEetPok => !string.IsNullOrWhiteSpace(EetPok);
+
+        /// <summary>True pokud EET běží / selhalo a má smysl ukázat stav (ne Disabled bez pokusu).</summary>
+        public bool HasEetInfo => HasEetPok || EetStatus > 0 || EetAttemptCount > 0;
+
+        public string EetStatusText => EetStatus switch
+        {
+            1 => "Čeká na odeslání",
+            2 => "Evidováno",
+            3 => "Odmítnuto",
+            4 => "Nejasný výsledek",
+            5 => "Po termínu (48 h)",
+            _ => EetAttemptCount > 0 ? "Neodesláno" : "EET vypnuto / neodesláno"
+        };
+
+        public string EetPokFormatted => HasEetPok ? EetPok! : "—";
     }
 }

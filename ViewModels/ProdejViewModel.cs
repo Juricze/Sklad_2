@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Media.Imaging;
 using Sklad_2.Data;
 using Sklad_2.Models;
 using Sklad_2.Services;
+using Sklad_2.Services.Eet;
 using Sklad_2.Views.Dialogs;
 using System;
 using System.Collections.Generic;
@@ -27,6 +28,7 @@ namespace Sklad_2.ViewModels
         private readonly IPrintService _printService;
         private readonly IProductImageService _imageService;
         private readonly IDbContextFactory<DatabaseContext> _contextFactory;
+        private readonly IEetRegistrationService _eetRegistration;
         public IReceiptService Receipt { get; }
 
         [ObservableProperty]
@@ -239,7 +241,7 @@ namespace Sklad_2.ViewModels
         public string GrandTotalWithoutVatFormatted => $"Základ: {Receipt.GrandTotalWithoutVat:C}";
         public string GrandTotalVatAmountFormatted => $"DPH: {Receipt.GrandTotalVatAmount:C}";
 
-        public ProdejViewModel(IDataService dataService, IReceiptService receiptService, ISettingsService settingsService, IAuthService authService, IGiftCardService giftCardService, IPrintService printService, IProductImageService imageService, IDbContextFactory<DatabaseContext> contextFactory)
+        public ProdejViewModel(IDataService dataService, IReceiptService receiptService, ISettingsService settingsService, IAuthService authService, IGiftCardService giftCardService, IPrintService printService, IProductImageService imageService, IDbContextFactory<DatabaseContext> contextFactory, IEetRegistrationService eetRegistration)
         {
             _dataService = dataService;
             _settingsService = settingsService;
@@ -248,6 +250,7 @@ namespace Sklad_2.ViewModels
             _printService = printService;
             _imageService = imageService;
             _contextFactory = contextFactory;
+            _eetRegistration = eetRegistration;
             Receipt = receiptService;
 
             // Listen for changes in the service to update UI
@@ -858,6 +861,35 @@ namespace Sklad_2.ViewModels
 
                 if (success)
                 {
+                    // EET 2.0 — po DB commit, před tiskem; chyba/timeout NIKDY neshodí prodej
+                    try
+                    {
+                        Debug.WriteLine($"[CHECKOUT] EET IsEnabled={_settingsService.CurrentSettings?.Eet?.IsEnabled}, ReceiptId={newReceipt.ReceiptId}");
+                        await _eetRegistration.RegisterReceiptAsync(newReceipt);
+
+                        // Načti POK/stav z DB (Register aktualizuje i in-memory, pojistka pro preview/tisk)
+                        using (var eetCtx = await _contextFactory.CreateDbContextAsync())
+                        {
+                            var eetRow = await eetCtx.Receipts.AsNoTracking()
+                                .FirstOrDefaultAsync(r => r.ReceiptId == newReceipt.ReceiptId);
+                            if (eetRow != null)
+                            {
+                                newReceipt.EetStatus = eetRow.EetStatus;
+                                newReceipt.EetPok = eetRow.EetPok;
+                                newReceipt.EetMessageUuid = eetRow.EetMessageUuid;
+                                newReceipt.EetAttemptCount = eetRow.EetAttemptCount;
+                                newReceipt.EetErrorMessage = eetRow.EetErrorMessage;
+                                newReceipt.EetFirstAttemptAt = eetRow.EetFirstAttemptAt;
+                                newReceipt.EetLastAttemptAt = eetRow.EetLastAttemptAt;
+                            }
+                        }
+                        Debug.WriteLine($"[CHECKOUT] EET after register: status={newReceipt.EetStatus}, pok={newReceipt.EetPok}");
+                    }
+                    catch (Exception eetEx)
+                    {
+                        Debug.WriteLine($"[CHECKOUT] EET registration failed (sale continues): {eetEx.Message}");
+                    }
+
                     // Mark gift cards as sold (change state NotIssued → Issued)
                     foreach (var giftCardEan in giftCardsToSell)
                     {
@@ -1155,6 +1187,16 @@ namespace Sklad_2.ViewModels
 
                 // 5. Save storno receipt to DB
                 await _dataService.SaveReceiptAsync(stornoReceipt);
+
+                // 5b. EET evidence storna (záporná částka) — nesmí shodit storno
+                try
+                {
+                    await _eetRegistration.RegisterReceiptAsync(stornoReceipt);
+                }
+                catch (Exception eetEx)
+                {
+                    Debug.WriteLine($"[STORNO] EET registration failed (storno continues): {eetEx.Message}");
+                }
 
                 // 6. Remove from cash register (only for cash payments)
                 // Check if payment method contains "Hotově" (can be "Hotově" or "Hotově + Dárkový poukaz")

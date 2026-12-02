@@ -4,7 +4,9 @@ using CommunityToolkit.Mvvm.Messaging;
 using Sklad_2.Models;
 using Sklad_2.Messages;
 using Sklad_2.Models.Settings;
+using Sklad_2.Models.Eet;
 using Sklad_2.Services;
+using Sklad_2.Services.Eet;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -22,6 +24,8 @@ namespace Sklad_2.ViewModels
         private readonly IDataService _dataService;
         private readonly IMessenger _messenger;
         private readonly IAuthService _authService;
+        private readonly IEetService _eetService;
+        private readonly IEetRegistrationService _eetRegistration;
 
         public bool IsAdmin => _authService.CurrentRole == "Admin";
 
@@ -112,24 +116,71 @@ namespace Sklad_2.ViewModels
         [ObservableProperty]
         private string manualDiscountsStatusMessage;
 
+        // --- EET 2.0 settings (bound in Nastavení → EET) ---
+        [ObservableProperty]
+        private bool eetIsEnabled;
+
+        [ObservableProperty]
+        private int eetEnvironmentIndex; // 0=Playground, 1=Production
+
+        [ObservableProperty]
+        private string eetEvidenceUnitIdText = string.Empty;
+
+        [ObservableProperty]
+        private string eetCashRegisterId = "SKLAD2-PC1";
+
+        [ObservableProperty]
+        private string eetCertificatePath = string.Empty;
+
+        [ObservableProperty]
+        private string eetCertificatePassword = string.Empty;
+
+        [ObservableProperty]
+        private string eetTaxpayerEic = string.Empty;
+
+        [ObservableProperty]
+        private string eetTimeoutMsText = "5000";
+
+        [ObservableProperty]
+        private string eetStatusMessage = string.Empty;
+
+        [ObservableProperty]
+        private bool eetStatusIsError;
+
+        [ObservableProperty]
+        private string eetQueueSummary = string.Empty;
+
         public ObservableCollection<VatConfig> VatConfigs { get; } = new();
 
-        public NastaveniViewModel(ISettingsService settingsService, IPrintService printService, IDataService dataService, IMessenger messenger, IAuthService authService)
+        public NastaveniViewModel(
+            ISettingsService settingsService,
+            IPrintService printService,
+            IDataService dataService,
+            IMessenger messenger,
+            IAuthService authService,
+            IEetService eetService,
+            IEetRegistrationService eetRegistration)
         {
             _settingsService = settingsService;
             _printService = printService;
             _dataService = dataService;
             _messenger = messenger;
             _authService = authService;
+            _eetService = eetService;
+            _eetRegistration = eetRegistration;
             Settings = _settingsService.CurrentSettings;
+            Settings.Eet ??= new EetSettings();
 
             // Initialize backup path properties from settings
             BackupPath = Settings.BackupPath ?? string.Empty;
             SecondaryBackupPath = Settings.SecondaryBackupPath ?? string.Empty;
 
+            LoadEetSettingsFromModel();
+
             LoadVatConfigsCommand.Execute(null);
             UpdateActiveBackupPath();
             UpdateActiveSecondaryBackupPath();
+            _ = RefreshEetQueueSummaryAsync();
 
             // Listen for category changes
             _messenger.Register<VatConfigsChangedMessage>(this, async (r, m) =>
@@ -137,11 +188,29 @@ namespace Sklad_2.ViewModels
                 await LoadVatConfigsAsync();
             });
 
-            // Listen for settings changes to update IsVatPayer property
+            // Po LoadSettings / uložení — obnov UI vazby (backup cesty, EET, IsVatPayer)
             _messenger.Register<SettingsChangedMessage>(this, (r, m) =>
             {
+                SyncFromCurrentSettings();
                 OnPropertyChanged(nameof(IsVatPayer));
             });
+        }
+
+        /// <summary>
+        /// Napojí ViewModel na aktuální CurrentSettings a obnoví odvozené UI properties.
+        /// </summary>
+        public void SyncFromCurrentSettings()
+        {
+            Settings = _settingsService.CurrentSettings;
+            Settings.Eet ??= new EetSettings();
+            BackupPath = Settings.BackupPath ?? string.Empty;
+            SecondaryBackupPath = Settings.SecondaryBackupPath ?? string.Empty;
+            LoadEetSettingsFromModel();
+            UpdateActiveBackupPath();
+            UpdateActiveSecondaryBackupPath();
+            OnPropertyChanged(nameof(Settings));
+            OnPropertyChanged(nameof(IsBackupPathConfigured));
+            OnPropertyChanged(nameof(IsSecondaryBackupPathConfigured));
         }
 
         [RelayCommand]
@@ -206,6 +275,9 @@ namespace Sklad_2.ViewModels
             CompanyStatusMessage = string.Empty;
             try
             {
+                // Pojistka: kdyby Settings nebyl CurrentSettings, přenes firemní údaje před uložením
+                EnsureSettingsReferenceBeforeSave();
+
                 await _settingsService.SaveSettingsAsync();
 
                 // Small delay for Win10 file system flush (100ms)
@@ -223,6 +295,42 @@ namespace Sklad_2.ViewModels
             {
                 ShowCompanyError($"Chyba při ukládání firemních údajů: {ex.Message}");
             }
+        }
+
+        private void EnsureSettingsReferenceBeforeSave()
+        {
+            var current = _settingsService.CurrentSettings;
+            if (current == null)
+                return;
+
+            if (ReferenceEquals(Settings, current))
+                return;
+
+            // Stará reference (před opravou LoadSettings) — zkopíruj editované firemní + EET údaje
+            if (Settings != null)
+            {
+                current.ShopName = Settings.ShopName;
+                current.ShopAddress = Settings.ShopAddress;
+                current.CompanyId = Settings.CompanyId;
+                current.VatId = Settings.VatId;
+                current.IsVatPayer = Settings.IsVatPayer;
+
+                if (Settings.Eet != null)
+                {
+                    current.Eet ??= new EetSettings();
+                    current.Eet.IsEnabled = Settings.Eet.IsEnabled;
+                    current.Eet.Environment = Settings.Eet.Environment;
+                    current.Eet.EvidenceUnitId = Settings.Eet.EvidenceUnitId;
+                    current.Eet.CashRegisterId = Settings.Eet.CashRegisterId;
+                    current.Eet.CertificatePath = Settings.Eet.CertificatePath;
+                    current.Eet.CertificatePassword = Settings.Eet.CertificatePassword;
+                    current.Eet.TaxpayerEic = Settings.Eet.TaxpayerEic;
+                    current.Eet.ResponseTimeoutMs = Settings.Eet.ResponseTimeoutMs;
+                }
+            }
+
+            Settings = current;
+            OnPropertyChanged(nameof(Settings));
         }
 
         private void ShowCompanyError(string message)
@@ -1370,6 +1478,273 @@ namespace Sklad_2.ViewModels
             sb.AppendLine("4. Přebytky (kladný rozdíl) = zdanitelný příjem");
 
             return sb.ToString();
+        }
+
+        private void LoadEetSettingsFromModel()
+        {
+            var eet = Settings.Eet ?? new EetSettings();
+            Settings.Eet = eet;
+            EetIsEnabled = eet.IsEnabled;
+            EetEnvironmentIndex = eet.Environment == EetEnvironment.Production ? 1 : 0;
+            EetEvidenceUnitIdText = eet.EvidenceUnitId > 0 ? eet.EvidenceUnitId.ToString() : string.Empty;
+            EetCashRegisterId = eet.CashRegisterId ?? "SKLAD2-PC1";
+            EetCertificatePath = eet.CertificatePath ?? string.Empty;
+            EetCertificatePassword = eet.CertificatePassword ?? string.Empty;
+            EetTaxpayerEic = eet.TaxpayerEic ?? string.Empty;
+            EetTimeoutMsText = eet.ResponseTimeoutMs > 0 ? eet.ResponseTimeoutMs.ToString() : "5000";
+        }
+
+        private bool TryApplyEetSettingsToModel(out string error)
+        {
+            error = null;
+            Settings.Eet ??= new EetSettings();
+
+            if (!int.TryParse(EetTimeoutMsText, out var timeout) || timeout < 2000)
+            {
+                error = "Timeout musí být číslo ≥ 2000 ms (zákonné minimum).";
+                return false;
+            }
+
+            int unitId = 0;
+            if (!string.IsNullOrWhiteSpace(EetEvidenceUnitIdText))
+            {
+                if (!int.TryParse(EetEvidenceUnitIdText.Trim(), out unitId) || unitId < 1)
+                {
+                    error = "ID evidenční jednotky musí být kladné celé číslo.";
+                    return false;
+                }
+            }
+
+            if (EetIsEnabled)
+            {
+                if (unitId < 1)
+                {
+                    error = "Pro zapnutí EET je nutné ID evidenční jednotky z DIS+.";
+                    return false;
+                }
+                if (string.IsNullOrWhiteSpace(EetCashRegisterId) || EetCashRegisterId.Length > 20)
+                {
+                    error = "ID pokladny musí mít 1–20 znaků.";
+                    return false;
+                }
+                if (string.IsNullOrWhiteSpace(EetCertificatePath) || !File.Exists(EetCertificatePath))
+                {
+                    error = "Vyberte platný pokladní certifikát (.p12).";
+                    return false;
+                }
+            }
+
+            Settings.Eet.IsEnabled = EetIsEnabled;
+            Settings.Eet.Environment = EetEnvironmentIndex == 1 ? EetEnvironment.Production : EetEnvironment.Playground;
+            Settings.Eet.EvidenceUnitId = unitId;
+            Settings.Eet.CashRegisterId = (EetCashRegisterId ?? string.Empty).Trim();
+            Settings.Eet.CertificatePath = EetCertificatePath?.Trim();
+            Settings.Eet.CertificatePassword = EetCertificatePassword ?? string.Empty;
+            Settings.Eet.TaxpayerEic = string.IsNullOrWhiteSpace(EetTaxpayerEic) ? null : EetTaxpayerEic.Trim();
+            Settings.Eet.ResponseTimeoutMs = timeout;
+            return true;
+        }
+
+        [RelayCommand]
+        private async Task SaveEetSettingsAsync()
+        {
+            EetStatusMessage = string.Empty;
+            if (!IsAdmin)
+            {
+                ShowEetError("EET může měnit jen admin.");
+                return;
+            }
+
+            // Stejná pojistka jako u firemních údajů (stale Settings po relogu)
+            EnsureSettingsReferenceBeforeSave();
+
+            if (!TryApplyEetSettingsToModel(out var error))
+            {
+                ShowEetError(error);
+                return;
+            }
+
+            try
+            {
+                await _settingsService.SaveSettingsAsync();
+                await Task.Delay(100);
+                _messenger.Send(new SettingsChangedMessage());
+                await Task.Delay(200);
+                await RefreshEetQueueSummaryAsync();
+                ShowEetSuccess(EetIsEnabled
+                    ? "EET nastavení uloženo a zapnuto."
+                    : "EET nastavení uloženo (evidence vypnutá — prodej beze změny).");
+            }
+            catch (Exception ex)
+            {
+                ShowEetError("Uložení selhalo: " + ex.Message);
+            }
+        }
+
+        [RelayCommand]
+        private async Task BrowseEetCertificateAsync()
+        {
+            if (!IsAdmin) return;
+
+            try
+            {
+                var picker = new Windows.Storage.Pickers.FileOpenPicker();
+                var app = Microsoft.UI.Xaml.Application.Current as App;
+                if (app?.CurrentWindow == null)
+                {
+                    ShowEetError("Okno aplikace není připravené (CurrentWindow).");
+                    return;
+                }
+
+                var hWnd = WinRT.Interop.WindowNative.GetWindowHandle(app.CurrentWindow);
+                WinRT.Interop.InitializeWithWindow.Initialize(picker, hWnd);
+                picker.SuggestedStartLocation = Windows.Storage.Pickers.PickerLocationId.DocumentsLibrary;
+                picker.FileTypeFilter.Add(".p12");
+                picker.FileTypeFilter.Add(".pfx");
+
+                var file = await picker.PickSingleFileAsync();
+                if (file == null) return;
+
+                // Zkopíruj do LocalAppData (Win10 safe) — nezávislé na Desktopu
+                var destDir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "Sklad_2_Data", "eet");
+                Directory.CreateDirectory(destDir);
+                var destPath = Path.Combine(destDir, "certificate.p12");
+
+                using (var src = await file.OpenStreamForReadAsync())
+                using (var dst = new FileStream(destPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    await src.CopyToAsync(dst);
+                    dst.Flush(true);
+                }
+
+                EetCertificatePath = destPath;
+                ShowEetSuccess("Certifikát zkopírován do dat aplikace.");
+            }
+            catch (Exception ex)
+            {
+                ShowEetError("Výběr certifikátu selhal: " + ex.Message);
+            }
+        }
+
+        [RelayCommand]
+        private async Task TestEetConnectionAsync()
+        {
+            EetStatusMessage = string.Empty;
+            if (!IsAdmin) return;
+
+            // Ulož aktuální hodnoty do modelu (bez vynucení IsEnabled)
+            if (!TryApplyEetSettingsToModel(out var error))
+            {
+                ShowEetError(error);
+                return;
+            }
+
+            try
+            {
+                await _settingsService.SaveSettingsAsync();
+                await Task.Delay(100);
+
+                var result = await _eetService.TestConnectionAsync();
+                // Po úspěšném načtení certifikátu doplň EIČ z nastavení (CN), ať ho uživatel vidí
+                if (!string.IsNullOrWhiteSpace(Settings.Eet?.TaxpayerEic))
+                    EetTaxpayerEic = Settings.Eet.TaxpayerEic;
+
+                if (result.Success)
+                {
+                    ShowEetSuccess(string.IsNullOrEmpty(result.Pok)
+                        ? $"Spojení OK (ověřovací mód). EIČ: {EetTaxpayerEic}"
+                        : $"Spojení OK. POK: {result.Pok}");
+                }
+                else
+                {
+                    ShowEetError(result.ErrorMessage ?? "Test spojení selhal.");
+                }
+            }
+            catch (Exception ex)
+            {
+                ShowEetError("Test spojení: " + ex.Message);
+            }
+        }
+
+        [RelayCommand]
+        private async Task ProcessEetQueueNowAsync()
+        {
+            try
+            {
+                var result = await _eetRegistration.ProcessPendingQueueAsync();
+
+                if (!result.EetDisabled && !result.WasAlreadyRunning && result.Remaining > 0)
+                    _eetRegistration.RescheduleNextRetry();
+
+                await RefreshEetQueueSummaryAsync();
+
+                if (result.EetDisabled)
+                {
+                    ShowEetError("EET je vypnuté — fronta se nezpracovává.");
+                    return;
+                }
+
+                if (result.WasAlreadyRunning)
+                {
+                    ShowEetSuccess("Zpracování fronty už běží na pozadí.");
+                    return;
+                }
+
+                if (result.PendingBefore == 0 && result.Remaining == 0)
+                {
+                    ShowEetSuccess("Fronta EET je prázdná.");
+                    return;
+                }
+
+                if (result.ClearedAll)
+                {
+                    ShowEetSuccess("Fronta EET zpracována — vše odesláno.");
+                    return;
+                }
+
+                if (result.MadeProgress)
+                {
+                    ShowEetSuccess($"Částečně odesláno. Ve frontě zbývá {result.Remaining} (zkontrolujte připojení). Odpočet se resetoval.");
+                    return;
+                }
+
+                // Offline / server nedostupný — položky zůstaly
+                ShowEetError(
+                    $"Fronta se nepodařilo odeslat ({result.Remaining} položek). " +
+                    "Pravděpodobně nejste online, nebo EET server neodpovídá. Odpočet do dalšího pokusu se resetoval.");
+            }
+            catch (Exception ex)
+            {
+                ShowEetError("Zpracování fronty: " + ex.Message);
+            }
+        }
+
+        private async Task RefreshEetQueueSummaryAsync()
+        {
+            try
+            {
+                var pending = await _eetRegistration.GetPendingCountAsync();
+                var overdue = await _eetRegistration.GetOverdueCountAsync();
+                EetQueueSummary = $"Fronta: {pending} čekajících, {overdue} po termínu (48 h).";
+            }
+            catch
+            {
+                EetQueueSummary = "Fronta: nelze načíst.";
+            }
+        }
+
+        private void ShowEetSuccess(string message)
+        {
+            EetStatusIsError = false;
+            EetStatusMessage = message;
+        }
+
+        private void ShowEetError(string message)
+        {
+            EetStatusIsError = true;
+            EetStatusMessage = message;
         }
     }
 }

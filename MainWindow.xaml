@@ -53,14 +53,18 @@
                             BorderBrush="#E0E0E0"
                             BorderThickness="1"
                             Margin="8,0,8,8">
-                        <Grid ColumnSpacing="12">
+                        <Grid ColumnSpacing="12" RowSpacing="6">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
 
                             <!-- Left Column: Settings -->
-                            <StackPanel Grid.Column="0" Spacing="6">
+                            <StackPanel Grid.Row="0" Grid.Column="0" Spacing="6">
                                 <!-- Company Info -->
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <FontIcon Glyph="&#xE82D;" FontSize="12" Foreground="{x:Bind StatusBarVM.CompanyInfoStatusColor, Mode=OneWay}"/>
@@ -108,7 +112,7 @@
                             </StackPanel>
 
                             <!-- Right Column: Hardware & Daily -->
-                            <StackPanel Grid.Column="1" Spacing="6">
+                            <StackPanel Grid.Row="0" Grid.Column="1" Spacing="6">
                                 <!-- Printer -->
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <FontIcon Glyph="&#xE749;" FontSize="12" Foreground="{x:Bind StatusBarVM.PrinterStatusColor, Mode=OneWay}"/>
@@ -136,6 +140,37 @@
                                     </TextBlock>
                                 </StackPanel>
                             </StackPanel>
+
+                            <!-- EET přes celou šířku — odpočet + Odeslat (i pro prodavače) -->
+                            <Grid Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2"
+                                  ColumnSpacing="6"
+                                  Visibility="{Binding StatusBarVM.IsEetStatusVisible, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <FontIcon Grid.Column="0" Glyph="&#xE8EF;" FontSize="12"
+                                          Foreground="{x:Bind StatusBarVM.EetStatusColor, Mode=OneWay}"
+                                          VerticalAlignment="Center"/>
+                                <TextBlock Grid.Column="1" FontSize="11" Foreground="#666666"
+                                           TextWrapping="Wrap"
+                                           TextTrimming="None"
+                                           VerticalAlignment="Center">
+                                    <Run Text="EET:"/>
+                                    <Run Text=" "/>
+                                    <Run Text="{x:Bind StatusBarVM.EetStatusText, Mode=OneWay}" Foreground="{x:Bind StatusBarVM.EetStatusColor, Mode=OneWay}" FontWeight="SemiBold"/>
+                                </TextBlock>
+                                <Button Grid.Column="2"
+                                        Content="Odeslat"
+                                        FontSize="11"
+                                        Padding="8,2"
+                                        MinWidth="0"
+                                        MinHeight="0"
+                                        VerticalAlignment="Center"
+                                        Click="EetSendQueueButton_Click"
+                                        Visibility="{Binding StatusBarVM.IsEetSendButtonVisible, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                            </Grid>
                         </Grid>
                     </Border>
 

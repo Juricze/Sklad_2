@@ -6,6 +6,7 @@ using Sklad_2.Data;
 using Sklad_2.Messages;
 using Sklad_2.Models;
 using Sklad_2.Services;
+using Sklad_2.Services.Eet;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -22,6 +23,7 @@ namespace Sklad_2.ViewModels
         private readonly IMessenger _messenger;
         private readonly IAuthService _authService;
         private readonly IDbContextFactory<DatabaseContext> _contextFactory;
+        private readonly IEetRegistrationService _eetRegistration;
 
         public bool IsVatPayer => _settingsService.CurrentSettings.IsVatPayer;
 
@@ -61,13 +63,14 @@ namespace Sklad_2.ViewModels
         [ObservableProperty]
         private Return lastCreatedReturn;
 
-        public VratkyViewModel(IDataService dataService, ISettingsService settingsService, IMessenger messenger, IAuthService authService, IDbContextFactory<DatabaseContext> contextFactory)
+        public VratkyViewModel(IDataService dataService, ISettingsService settingsService, IMessenger messenger, IAuthService authService, IDbContextFactory<DatabaseContext> contextFactory, IEetRegistrationService eetRegistration)
         {
             _dataService = dataService;
             _settingsService = settingsService;
             _messenger = messenger;
             _authService = authService;
             _contextFactory = contextFactory;
+            _eetRegistration = eetRegistration;
 
             // Listen for settings changes to update IsVatPayer property
             _messenger.Register<SettingsChangedMessage>(this, (r, m) =>
@@ -235,7 +238,8 @@ namespace Sklad_2.ViewModels
                     ReturnYear = returnYear,
                     ReturnSequence = returnSequence,
                     ReturnDate = DateTime.Now,
-                    OriginalReceiptId = FoundReceipt.ReceiptId,
+                    OriginalReceiptId = FoundReceipt.ReceiptId, // interní PK (pro FK)
+                    OriginalReceiptNumberFormatted = FoundReceipt.FormattedReceiptNumber, // U0001/2025 pro UI/tisk
                     LoyaltyCustomerId = FoundReceipt.LoyaltyCustomerId,  // Copy from original receipt for TotalPurchases tracking
                     LoyaltyDiscountAmount = loyaltyDiscountForReturn,  // Proportional loyalty discount for returned items
                     ShopName = settings.ShopName,
@@ -257,6 +261,31 @@ namespace Sklad_2.ViewModels
 
                 // Save return document
                 await _dataService.SaveReturnAsync(returnDocument);
+
+                // EET 2.0 — evidence vratky (záporná částka); nesmí shodit vratku
+                try
+                {
+                    await _eetRegistration.RegisterReturnAsync(returnDocument);
+                    using (var eetCtx = await _contextFactory.CreateDbContextAsync())
+                    {
+                        var eetRow = await eetCtx.Returns.AsNoTracking()
+                            .FirstOrDefaultAsync(r => r.ReturnId == returnDocument.ReturnId);
+                        if (eetRow != null)
+                        {
+                            returnDocument.EetStatus = eetRow.EetStatus;
+                            returnDocument.EetPok = eetRow.EetPok;
+                            returnDocument.EetMessageUuid = eetRow.EetMessageUuid;
+                            returnDocument.EetAttemptCount = eetRow.EetAttemptCount;
+                            returnDocument.EetErrorMessage = eetRow.EetErrorMessage;
+                            returnDocument.EetFirstAttemptAt = eetRow.EetFirstAttemptAt;
+                            returnDocument.EetLastAttemptAt = eetRow.EetLastAttemptAt;
+                        }
+                    }
+                }
+                catch (Exception eetEx)
+                {
+                    Debug.WriteLine($"[VRATKA] EET registration failed (return continues): {eetEx.Message}");
+                }
 
                 // Deduct TotalPurchases from loyalty customer (if original receipt had loyalty customer)
                 // DRY: Deduct only what customer actually paid in cash (exclude proportional gift card portion)

@@ -22,6 +22,7 @@
                     <NavigationViewItem Content="Kategorie" Tag="Categories" Visibility="{x:Bind ViewModel.IsAdmin, Converter={StaticResource BooleanToVisibilityConverter}, Mode=OneWay}"/>
                     <NavigationViewItem Content="Uživatelé" Tag="Users" Visibility="{x:Bind ViewModel.IsAdmin, Converter={StaticResource BooleanToVisibilityConverter}, Mode=OneWay}"/>
                     <NavigationViewItem Content="Systém" Tag="System"/>
+                    <NavigationViewItem Content="EET" Tag="Eet" Visibility="{x:Bind ViewModel.IsAdmin, Converter={StaticResource BooleanToVisibilityConverter}, Mode=OneWay}"/>
                     <NavigationViewItem Content="O aplikaci" Tag="About"/>
                 </NavigationView.MenuItems>
 
@@ -642,6 +643,98 @@
                                                TextWrapping="Wrap"
                                                FontSize="13"
                                                Foreground="{x:Bind CategoryVM.IsDeleteStatusError, Mode=OneWay, Converter={StaticResource BooleanToColorConverter}}"/>
+                                </Border>
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- EET 2.0 Panel (admin) -->
+                    <ScrollViewer x:Name="EetSettingsPanel" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                        <StackPanel Spacing="24" Padding="0,0,12,0">
+                            <TextBlock Text="EET 2.0 — Evidence tržeb" Style="{ThemeResource SubtitleTextBlockStyle}"/>
+
+                            <TextBlock TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}">
+                                Dokud je EET vypnuté, prodej funguje jako dosud. Zapínejte až po importu certifikátu a úspěšném testu spojení.
+                                Při výpadku sítě se tržby zařadí do fronty a aplikace je znovu odešle (do 48 hodin).
+                            </TextBlock>
+
+                            <StackPanel Spacing="12" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" Padding="16" CornerRadius="4">
+                                <ToggleSwitch Header="Zapnout evidenci tržeb (EET)"
+                                              IsOn="{x:Bind ViewModel.EetIsEnabled, Mode=TwoWay}"
+                                              IsEnabled="{x:Bind ViewModel.IsAdmin, Mode=OneWay}"/>
+
+                                <ComboBox Header="Prostředí"
+                                          SelectedIndex="{x:Bind ViewModel.EetEnvironmentIndex, Mode=TwoWay}"
+                                          HorizontalAlignment="Stretch"
+                                          IsEnabled="{x:Bind ViewModel.IsAdmin, Mode=OneWay}">
+                                    <ComboBoxItem Content="Playground (test)"/>
+                                    <ComboBoxItem Content="Produkce (ostrý)"/>
+                                </ComboBox>
+
+                                <TextBox Header="ID evidenční jednotky (z DIS+)"
+                                         Text="{x:Bind ViewModel.EetEvidenceUnitIdText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         PlaceholderText="např. 303"
+                                         IsEnabled="{x:Bind ViewModel.IsAdmin, Mode=OneWay}"/>
+
+                                <TextBox Header="ID pokladny (id_pokl, max 20 znaků)"
+                                         Text="{x:Bind ViewModel.EetCashRegisterId, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         PlaceholderText="SKLAD2-PC1"
+                                         IsEnabled="{x:Bind ViewModel.IsAdmin, Mode=OneWay}"/>
+
+                                <TextBox Header="EIČ poplatníka (volitelné — jinak z DIČ / certifikátu)"
+                                         Text="{x:Bind ViewModel.EetTaxpayerEic, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         PlaceholderText="CZ12345678"
+                                         IsEnabled="{x:Bind ViewModel.IsAdmin, Mode=OneWay}"/>
+
+                                <TextBox Header="Cesta k certifikátu (.p12)"
+                                         Text="{x:Bind ViewModel.EetCertificatePath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         IsReadOnly="True"
+                                         IsEnabled="{x:Bind ViewModel.IsAdmin, Mode=OneWay}"/>
+
+                                <Button Content="Vybrat certifikát…"
+                                        Command="{x:Bind ViewModel.BrowseEetCertificateCommand}"
+                                        IsEnabled="{x:Bind ViewModel.IsAdmin, Mode=OneWay}"/>
+
+                                <TextBox Header="Heslo k certifikátu"
+                                         Text="{x:Bind ViewModel.EetCertificatePassword, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         PlaceholderText="heslo z DIS+"
+                                         IsEnabled="{x:Bind ViewModel.IsAdmin, Mode=OneWay}"/>
+
+                                <TextBox Header="Timeout odezvy (ms, min. 2000)"
+                                         Text="{x:Bind ViewModel.EetTimeoutMsText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         IsEnabled="{x:Bind ViewModel.IsAdmin, Mode=OneWay}"/>
+
+                                <TextBlock Text="{x:Bind ViewModel.EetQueueSummary, Mode=OneWay}"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                           TextWrapping="Wrap"/>
+
+                                <Grid ColumnDefinitions="*,8,*,8,*">
+                                    <Button Content="Uložit"
+                                            Command="{x:Bind ViewModel.SaveEetSettingsCommand}"
+                                            HorizontalAlignment="Stretch"
+                                            IsEnabled="{x:Bind ViewModel.IsAdmin, Mode=OneWay}"/>
+                                    <Button Grid.Column="2"
+                                            Content="Test spojení"
+                                            Command="{x:Bind ViewModel.TestEetConnectionCommand}"
+                                            Style="{StaticResource AccentButtonStyle}"
+                                            HorizontalAlignment="Stretch"
+                                            IsEnabled="{x:Bind ViewModel.IsAdmin, Mode=OneWay}"/>
+                                    <Button Grid.Column="4"
+                                            Content="Zpracovat frontu"
+                                            Command="{x:Bind ViewModel.ProcessEetQueueNowCommand}"
+                                            HorizontalAlignment="Stretch"
+                                            IsEnabled="{x:Bind ViewModel.IsAdmin, Mode=OneWay}"/>
+                                </Grid>
+
+                                <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1"
+                                        Padding="12"
+                                        CornerRadius="4"
+                                        Visibility="{x:Bind ViewModel.EetStatusMessage, Mode=OneWay, Converter={StaticResource StringToVisibilityConverter}}">
+                                    <TextBlock Text="{x:Bind ViewModel.EetStatusMessage, Mode=OneWay}"
+                                               TextWrapping="Wrap"
+                                               Foreground="{x:Bind ViewModel.EetStatusIsError, Mode=OneWay, Converter={StaticResource BooleanToColorConverter}}"/>
                                 </Border>
                             </StackPanel>
                         </StackPanel>

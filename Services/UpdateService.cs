@@ -13,7 +13,19 @@ namespace Sklad_2.Services
     public interface IUpdateService
     {
         Task<UpdateInfo> CheckForUpdatesAsync();
-        Task<bool> DownloadAndInstallUpdateAsync(UpdateInfo updateInfo, IProgress<int> progress = null);
+
+        /// <summary>Nejbližší starší GitHub release s ZIP (pro pojistkový downgrade). Null = není.</summary>
+        Task<UpdateInfo> GetPreviousReleaseAsync();
+
+        /// <summary>
+        /// Stáhne a nainstaluje daný release (update i downgrade).
+        /// Databázi / settings nepřepisuje. Při schema.breaking + novější DB → BlockedBySchema.
+        /// </summary>
+        Task<InstallVersionResult> DownloadAndInstallUpdateAsync(
+            UpdateInfo updateInfo,
+            IProgress<int> progress = null,
+            int? localDbSchemaVersion = null);
+
         string CurrentVersion { get; }
     }
 
@@ -24,11 +36,16 @@ namespace Sklad_2.Services
         public string ReleaseNotes { get; set; }
         public DateTime PublishedAt { get; set; }
         public bool IsNewerVersion { get; set; }
+        public bool IsDowngrade { get; set; }
     }
 
     public class UpdateService : IUpdateService
     {
-        private const string GITHUB_API_URL = "https://api.github.com/repos/Juricze/Sklad_2/releases/latest";
+        private const string GITHUB_API_LATEST = "https://api.github.com/repos/Juricze/Sklad_2/releases/latest";
+        private const string GITHUB_API_RELEASES = "https://api.github.com/repos/Juricze/Sklad_2/releases?per_page=30";
+        private const string SchemaVersionFileName = "schema.version";
+        private const string SchemaBreakingFileName = "schema.breaking";
+
         private readonly HttpClient _httpClient;
 
         public string CurrentVersion { get; }
@@ -37,6 +54,7 @@ namespace Sklad_2.Services
         {
             _httpClient = new HttpClient();
             _httpClient.DefaultRequestHeaders.Add("User-Agent", "Sklad_2-UpdateChecker");
+            _httpClient.DefaultRequestHeaders.Add("Accept", "application/vnd.github+json");
 
             // Get current version from assembly
             var version = Assembly.GetExecutingAssembly().GetName().Version;
@@ -51,9 +69,9 @@ namespace Sklad_2.Services
             {
                 Debug.WriteLine($"[UpdateService] Starting update check...");
                 Debug.WriteLine($"[UpdateService] Current version: {CurrentVersion}");
-                Debug.WriteLine($"[UpdateService] Calling GitHub API: {GITHUB_API_URL}");
+                Debug.WriteLine($"[UpdateService] Calling GitHub API: {GITHUB_API_LATEST}");
 
-                var response = await _httpClient.GetStringAsync(GITHUB_API_URL);
+                var response = await _httpClient.GetStringAsync(GITHUB_API_LATEST);
                 Debug.WriteLine($"[UpdateService] GitHub API response received ({response.Length} chars)");
 
                 var json = JsonDocument.Parse(response);
@@ -123,12 +141,75 @@ namespace Sklad_2.Services
             }
         }
 
-        public async Task<bool> DownloadAndInstallUpdateAsync(UpdateInfo updateInfo, IProgress<int> progress = null)
+        public async Task<UpdateInfo> GetPreviousReleaseAsync()
+        {
+            try
+            {
+                Debug.WriteLine($"[UpdateService] Looking up previous release (older than {CurrentVersion})...");
+                var response = await _httpClient.GetStringAsync(GITHUB_API_RELEASES);
+                var releases = JsonDocument.Parse(response).RootElement;
+
+                UpdateInfo best = null;
+
+                foreach (var release in releases.EnumerateArray())
+                {
+                    if (release.TryGetProperty("draft", out var draft) && draft.GetBoolean())
+                        continue;
+                    if (release.TryGetProperty("prerelease", out var pre) && pre.GetBoolean())
+                        continue;
+
+                    var tag = release.GetProperty("tag_name").GetString();
+                    if (string.IsNullOrWhiteSpace(tag))
+                        continue;
+
+                    // Musí být ostře starší než běžící verze
+                    if (!IsOlderVersion(tag, CurrentVersion))
+                        continue;
+
+                    var downloadUrl = FindZipAssetUrl(release);
+                    if (string.IsNullOrEmpty(downloadUrl))
+                        continue;
+
+                    // Vyber nejnovější ze starších (nejbližší předchozí)
+                    if (best == null || IsNewerVersion(tag, best.Version))
+                    {
+                        best = new UpdateInfo
+                        {
+                            Version = tag,
+                            DownloadUrl = downloadUrl,
+                            ReleaseNotes = release.TryGetProperty("body", out var body) ? body.GetString() ?? "" : "",
+                            PublishedAt = release.TryGetProperty("published_at", out var pub)
+                                ? pub.GetDateTime()
+                                : DateTime.MinValue,
+                            IsNewerVersion = false,
+                            IsDowngrade = true
+                        };
+                    }
+                }
+
+                if (best != null)
+                    Debug.WriteLine($"[UpdateService] ✓ Previous release: {best.Version}");
+                else
+                    Debug.WriteLine($"[UpdateService] No previous release with ZIP found.");
+
+                return best;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[UpdateService] GetPreviousReleaseAsync failed: {ex.Message}");
+                return null;
+            }
+        }
+
+        public async Task<InstallVersionResult> DownloadAndInstallUpdateAsync(
+            UpdateInfo updateInfo,
+            IProgress<int> progress = null,
+            int? localDbSchemaVersion = null)
         {
             if (updateInfo?.DownloadUrl == null)
             {
                 Debug.WriteLine($"[UpdateService] ❌ ERROR: No download URL provided!");
-                return false;
+                return InstallVersionResult.Fail("Chybí odkaz ke stažení verze.");
             }
 
             string tempUpdateFolder = null;
@@ -241,7 +322,8 @@ namespace Sklad_2.Services
                 if (!zipFileInfo.Exists)
                 {
                     Debug.WriteLine($"[UpdateService] ❌ ERROR: ZIP file does not exist after download!");
-                    return false;
+                    CleanupTempFolder(tempUpdateFolder);
+                    return InstallVersionResult.Fail("Stažený ZIP soubor se nepodařilo ověřit.");
                 }
                 Debug.WriteLine($"[UpdateService] ✓ ZIP file verified: {zipFileInfo.Length / 1024 / 1024} MB");
 
@@ -280,7 +362,32 @@ namespace Sklad_2.Services
                 if (!foundExe)
                 {
                     Debug.WriteLine($"[UpdateService] ❌ ERROR: Sklad_2.exe not found in extracted files!");
-                    return false;
+                    CleanupTempFolder(tempUpdateFolder);
+                    return InstallVersionResult.Fail("V archivu chybí Sklad_2.exe.");
+                }
+
+                // Step 5b: Schema gate (downgrade pojistka)
+                if (updateInfo.IsDowngrade)
+                {
+                    var targetSchema = TryReadSchemaVersionFromExtract(extractPath);
+                    var currentHasBreaking = CurrentInstallHasBreakingMarker();
+                    Debug.WriteLine($"[UpdateService] Downgrade schema check: db={localDbSchemaVersion}, target={targetSchema}, breakingMarker={currentHasBreaking}");
+
+                    if (targetSchema == null)
+                    {
+                        Debug.WriteLine($"[UpdateService] ⚠ Target ZIP nemá {SchemaVersionFileName} (legacy) — downgrade povolen.");
+                    }
+                    else if (localDbSchemaVersion.HasValue
+                             && localDbSchemaVersion.Value > targetSchema.Value
+                             && currentHasBreaking)
+                    {
+                        CleanupTempFolder(tempUpdateFolder);
+                        return InstallVersionResult.Fail(
+                            $"Nelze vrátit verzi {updateInfo.Version}: databáze je na schema {localDbSchemaVersion.Value}, " +
+                            $"cílová verze podporuje maximálně {targetSchema.Value} a současná verze obsahuje breaking změnu schématu.\n\n" +
+                            "Databáze ani soubory programu nebyly změněny.",
+                            blockedBySchema: true);
+                    }
                 }
 
                 // Step 6: Get current exe location
@@ -289,7 +396,8 @@ namespace Sklad_2.Services
                 if (currentExePath == null)
                 {
                     Debug.WriteLine($"[UpdateService] ❌ ERROR: Cannot determine current exe path!");
-                    return false;
+                    CleanupTempFolder(tempUpdateFolder);
+                    return InstallVersionResult.Fail("Nelze zjistit cestu k běžící aplikaci.");
                 }
 
                 var installFolder = Path.GetDirectoryName(currentExePath);
@@ -302,7 +410,7 @@ namespace Sklad_2.Services
 
                 // PowerShell script with detailed logging and error handling
                 var scriptContent = $@"
-# Sklad_2 Update Script v1.0.4
+# Sklad_2 Update Script v1.0.5 (update/downgrade)
 # Generated: {DateTime.Now:yyyy-MM-dd HH:mm:ss}
 
 $ErrorActionPreference = ""Stop""
@@ -457,7 +565,8 @@ catch {{
                 if (process == null)
                 {
                     Debug.WriteLine($"[UpdateService] ❌ ERROR: Failed to start PowerShell process!");
-                    return false;
+                    CleanupTempFolder(tempUpdateFolder);
+                    return InstallVersionResult.Fail("Nepodařilo se spustit instalační skript.");
                 }
 
                 Debug.WriteLine($"[UpdateService] ✓ PowerShell script launched (PID: {process.Id})");
@@ -465,7 +574,7 @@ catch {{
                 Debug.WriteLine($"[UpdateService] ========== UPDATE PROCESS COMPLETE ==========");
                 Debug.WriteLine($"[UpdateService] Application will now close and restart with new version.");
 
-                return true;
+                return InstallVersionResult.Ok();
             }
             catch (HttpRequestException ex)
             {
@@ -473,14 +582,14 @@ catch {{
                 Debug.WriteLine($"[UpdateService] StatusCode: {ex.StatusCode}");
                 Debug.WriteLine($"[UpdateService] Stack trace: {ex.StackTrace}");
                 CleanupTempFolder(tempUpdateFolder);
-                return false;
+                return InstallVersionResult.Fail("Stažení selhalo: " + ex.Message);
             }
             catch (IOException ex)
             {
                 Debug.WriteLine($"[UpdateService] ❌ FILE I/O ERROR: {ex.Message}");
                 Debug.WriteLine($"[UpdateService] Stack trace: {ex.StackTrace}");
                 CleanupTempFolder(tempUpdateFolder);
-                return false;
+                return InstallVersionResult.Fail("Chyba souboru: " + ex.Message);
             }
             catch (UnauthorizedAccessException ex)
             {
@@ -488,14 +597,14 @@ catch {{
                 Debug.WriteLine($"[UpdateService] This may require administrator privileges!");
                 Debug.WriteLine($"[UpdateService] Stack trace: {ex.StackTrace}");
                 CleanupTempFolder(tempUpdateFolder);
-                return false;
+                return InstallVersionResult.Fail("Přístup odepřen (zkuste spustit jako správce): " + ex.Message);
             }
             catch (Exception ex)
             {
                 Debug.WriteLine($"[UpdateService] ❌ UNEXPECTED ERROR: {ex.GetType().Name}: {ex.Message}");
                 Debug.WriteLine($"[UpdateService] Stack trace: {ex.StackTrace}");
                 CleanupTempFolder(tempUpdateFolder);
-                return false;
+                return InstallVersionResult.Fail("Neočekávaná chyba: " + ex.Message);
             }
         }
 
@@ -517,6 +626,70 @@ catch {{
             {
                 Debug.WriteLine($"[UpdateService] ⚠ Cleanup warning: {ex.Message}");
             }
+        }
+
+        private static string FindZipAssetUrl(JsonElement release)
+        {
+            if (!release.TryGetProperty("assets", out var assets))
+                return null;
+
+            foreach (var asset in assets.EnumerateArray())
+            {
+                var name = asset.GetProperty("name").GetString();
+                if (name != null && name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                    return asset.GetProperty("browser_download_url").GetString();
+            }
+
+            return null;
+        }
+
+        /// <summary>Najde schema.version kdekoli ve výtažku ZIP.</summary>
+        private static int? TryReadSchemaVersionFromExtract(string extractPath)
+        {
+            try
+            {
+                var file = Directory.GetFiles(extractPath, SchemaVersionFileName, SearchOption.AllDirectories)
+                    .FirstOrDefault();
+                if (file == null)
+                    return null;
+
+                var text = File.ReadAllText(file).Trim();
+                if (int.TryParse(text.Split('\n', '\r')[0].Trim(), out var version))
+                    return version;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"[UpdateService] TryReadSchemaVersionFromExtract: {ex.Message}");
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Marker schema.breaking u běžící instalace = tato generace zavedla breaking DB změnu.
+        /// Downgrade na starší schema.version než má DB se pak zakáže.
+        /// </summary>
+        private static bool CurrentInstallHasBreakingMarker()
+        {
+            try
+            {
+                var exe = Process.GetCurrentProcess().MainModule?.FileName;
+                if (string.IsNullOrEmpty(exe))
+                    return false;
+                var folder = Path.GetDirectoryName(exe);
+                return !string.IsNullOrEmpty(folder)
+                       && File.Exists(Path.Combine(folder, SchemaBreakingFileName));
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>True pokud candidate je ostře starší než reference.</summary>
+        private bool IsOlderVersion(string candidate, string reference)
+        {
+            return IsNewerVersion(reference, candidate);
         }
 
         private bool IsNewerVersion(string latest, string current)

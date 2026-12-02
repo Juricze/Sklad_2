@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 
 namespace Sklad_2.Models
 {
@@ -26,9 +27,25 @@ namespace Sklad_2.Models
         [NotifyPropertyChangedFor(nameof(ReturnDateFormatted))]
         private DateTime returnDate;
 
-        // Reference to the original receipt
+        /// <summary>
+        /// Interní PK původní účtenky (<see cref="Receipt.ReceiptId"/>) — pro FK / DB dotazy.
+        /// Pro zobrazení uživateli použij <see cref="OriginalReceiptDisplay"/>.
+        /// </summary>
         [ObservableProperty]
         private int originalReceiptId;
+
+        /// <summary>
+        /// Uživatelské číslo původní účtenky (např. U0351/2026). Není v DB — doplní se při načtení/vytvoření.
+        /// </summary>
+        [NotMapped]
+        public string OriginalReceiptNumberFormatted { get; set; }
+
+        /// <summary>Zobrazení původní účtenky: formátované číslo, jinak fallback #Id.</summary>
+        [NotMapped]
+        public string OriginalReceiptDisplay =>
+            !string.IsNullOrWhiteSpace(OriginalReceiptNumberFormatted)
+                ? OriginalReceiptNumberFormatted
+                : $"#{OriginalReceiptId}";
 
         // Reference to loyalty customer (for TotalPurchases tracking on return)
         [ObservableProperty]
@@ -117,5 +134,44 @@ namespace Sklad_2.Models
 
         [ObservableProperty]
         private ObservableCollection<ReturnItem> items;
+
+        // --- EET 2.0 (schema V26) ---
+
+        [ObservableProperty]
+        private int eetStatus;
+
+        [ObservableProperty]
+        private string eetPok;
+
+        [ObservableProperty]
+        private string eetMessageUuid;
+
+        [ObservableProperty]
+        private DateTime? eetFirstAttemptAt;
+
+        [ObservableProperty]
+        private DateTime? eetLastAttemptAt;
+
+        [ObservableProperty]
+        private int eetAttemptCount;
+
+        [ObservableProperty]
+        private string eetErrorMessage;
+
+        public bool HasEetPok => !string.IsNullOrWhiteSpace(EetPok);
+
+        public bool HasEetInfo => HasEetPok || EetStatus > 0 || EetAttemptCount > 0;
+
+        public string EetStatusText => EetStatus switch
+        {
+            1 => "Čeká na odeslání",
+            2 => "Evidováno",
+            3 => "Odmítnuto",
+            4 => "Nejasný výsledek",
+            5 => "Po termínu (48 h)",
+            _ => EetAttemptCount > 0 ? "Neodesláno" : "EET vypnuto / neodesláno"
+        };
+
+        public string EetPokFormatted => HasEetPok ? EetPok! : "—";
     }
 }

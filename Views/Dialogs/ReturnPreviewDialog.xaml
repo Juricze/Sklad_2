@@ -149,6 +149,26 @@
                                FontSize="16" FontWeight="Bold" Foreground="#D32F2F"/>
                 </Grid>
 
+                <!-- === EET 2.0 === -->
+                <StackPanel Visibility="{x:Bind ReturnDocument.HasEetInfo, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"
+                            Margin="0,4,0,0">
+                    <TextBlock Text="────────────────────────────────────"
+                               FontFamily="Consolas" FontSize="10"
+                               HorizontalAlignment="Center" Margin="0,4,0,8"
+                               Foreground="#999999"/>
+                    <TextBlock Text="EET" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                    <TextBlock FontSize="11" HorizontalAlignment="Center" Margin="0,2,0,0">
+                        <Run Text="Stav: "/><Run Text="{x:Bind ReturnDocument.EetStatusText, Mode=OneWay}"/>
+                    </TextBlock>
+                    <TextBlock FontSize="11" HorizontalAlignment="Center" Margin="0,2,0,0"
+                               Visibility="{x:Bind ReturnDocument.HasEetPok, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <Run Text="POK: "/><Run Text="{x:Bind ReturnDocument.EetPokFormatted, Mode=OneWay}" FontWeight="SemiBold"/>
+                    </TextBlock>
+                    <TextBlock Text="(playground — POK končí -ff)"
+                               FontSize="10" Foreground="#666666" HorizontalAlignment="Center" Margin="0,2,0,0"
+                               Visibility="{x:Bind ReturnDocument.HasEetPok, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                </StackPanel>
+
                 <!-- Separator -->
                 <TextBlock Text="════════════════════════════════════"
                            FontFamily="Consolas" FontSize="10"

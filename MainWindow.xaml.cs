@@ -75,6 +75,16 @@ namespace Sklad_2
             // Refresh status bar
             _ = StatusBarVM.RefreshStatusAsync();
 
+            // EET 2.0 — periodický retry fronty (bezpečné i když EET je vypnuté)
+            try
+            {
+                serviceProvider.GetRequiredService<Services.Eet.IEetRegistrationService>().StartBackgroundProcessing();
+            }
+            catch (Exception eetStartEx)
+            {
+                System.Diagnostics.Debug.WriteLine($"EET background start failed: {eetStartEx.Message}");
+            }
+
             // Listen for settings changes to refresh blinking animations
             var messenger = serviceProvider.GetRequiredService<IMessenger>();
             messenger.Register<SettingsChangedMessage>(this, (r, m) => RefreshStatusBarBlink());
@@ -1709,6 +1719,55 @@ namespace Sklad_2
             if (tag == "Nastaveni")
             {
                 NavView.SelectedItem = NavView.SettingsItem;
+            }
+        }
+
+        /// <summary>
+        /// Ruční odeslání EET fronty ze status baru (dostupné i prodavači).
+        /// Vždy ContentDialog — nikdy neshodit aplikaci.
+        /// </summary>
+        private async void EetSendQueueButton_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var (isError, title, message) = await StatusBarVM.SendEetQueueNowAsync();
+
+                var xamlRoot = this.Content?.XamlRoot;
+                if (xamlRoot == null)
+                    return;
+
+                var dialog = new ContentDialog
+                {
+                    Title = title,
+                    Content = message,
+                    CloseButtonText = "OK",
+                    XamlRoot = xamlRoot
+                };
+
+                await dialog.ShowAsync();
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"MainWindow: EET send button failed: {ex.Message}");
+                try
+                {
+                    var xamlRoot = this.Content?.XamlRoot;
+                    if (xamlRoot == null) return;
+
+                    var dialog = new ContentDialog
+                    {
+                        Title = "EET — chyba",
+                        Content = "Nepodařilo se odeslat frontu EET.\n\n" + ex.Message +
+                                  "\n\nAplikace pokračuje. Zkusí se automaticky znovu.",
+                        CloseButtonText = "OK",
+                        XamlRoot = xamlRoot
+                    };
+                    await dialog.ShowAsync();
+                }
+                catch (Exception dialogEx)
+                {
+                    Debug.WriteLine($"MainWindow: EET error dialog failed: {dialogEx.Message}");
+                }
             }
         }
 

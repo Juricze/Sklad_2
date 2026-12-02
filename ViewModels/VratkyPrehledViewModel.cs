@@ -30,6 +30,7 @@ namespace Sklad_2.ViewModels
             OnPropertyChanged(nameof(SelectedReturn.ReturnId));
             OnPropertyChanged(nameof(SelectedReturn.ReturnDateFormatted));
             OnPropertyChanged(nameof(SelectedReturn.OriginalReceiptId));
+            OnPropertyChanged(nameof(SelectedReturn.OriginalReceiptDisplay));
             OnPropertyChanged(nameof(SelectedReturn.TotalRefundAmountFormatted));
             // Add more if needed for other nested properties
         }

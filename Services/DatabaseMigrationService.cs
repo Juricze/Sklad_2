@@ -13,7 +13,7 @@ namespace Sklad_2.Services
         private readonly IDbContextFactory<DatabaseContext> _contextFactory;
         
         // Current schema version - increment when adding new migrations
-        private const int CURRENT_SCHEMA_VERSION = 25; // Version 25: Add UNIQUE constraint on DailyClose.Date to prevent duplicate day closes
+        private const int CURRENT_SCHEMA_VERSION = 26; // Version 26: EET 2.0 fields on Receipts and Returns
         
         public DatabaseMigrationService(IDbContextFactory<DatabaseContext> contextFactory)
         {
@@ -42,6 +42,15 @@ namespace Sklad_2.Services
                     Debug.WriteLine($"DatabaseMigrationService: New database created, setting version to {CURRENT_SCHEMA_VERSION}");
                     await UpdateSchemaVersionAsync(context, CURRENT_SCHEMA_VERSION);
                     Debug.WriteLine($"DatabaseMigrationService: Database is up to date (version {CURRENT_SCHEMA_VERSION})");
+                    return true;
+                }
+
+                // Po downgrade: DB může mít vyšší schema než tato (starší) EXE — nemigrovat dolů, jen log
+                if (currentVersion > CURRENT_SCHEMA_VERSION)
+                {
+                    Debug.WriteLine(
+                        $"DatabaseMigrationService: DB schema {currentVersion} > app {CURRENT_SCHEMA_VERSION} " +
+                        "(pravděpodobně po downgrade). Pokračuji bez změny DB — additive sloupce navíc jsou OK.");
                     return true;
                 }
 
@@ -212,6 +221,8 @@ namespace Sklad_2.Services
                         return await ApplyMigration_V24_MakeLoyaltyEmailNullable(context);
                     case 25:
                         return await ApplyMigration_V25_AddUniqueDateToDailyClose(context);
+                    case 26:
+                        return await ApplyMigration_V26_AddEetFields(context);
                     default:
                         Debug.WriteLine($"DatabaseMigrationService: Unknown migration version: {version}");
                         return false;
@@ -1572,8 +1583,101 @@ namespace Sklad_2.Services
                 23 => "Rename LoyaltyCustomerEmail to LoyaltyCustomerContact in Receipts table",
                 24 => "Make LoyaltyCustomer Email and CardEan nullable with filtered unique indexes to allow multiple customers without email/card",
                 25 => "Add UNIQUE constraint on DailyClose.Date to prevent duplicate day closes and clean up existing duplicates",
+                26 => "Add EET 2.0 registration fields to Receipts and Returns (POK, status, retry queue)",
                 _ => $"Unknown migration version {version}"
             };
+        }
+
+        private async Task<bool> ApplyMigration_V26_AddEetFields(DatabaseContext context)
+        {
+            // Anchors for Scripts/CheckDatabaseChanges.ps1 (must contain ALTER TABLE … ADD COLUMN …property):
+            // ALTER TABLE Receipts ADD COLUMN eetStatus
+            // ALTER TABLE Receipts ADD COLUMN eetPok
+            // ALTER TABLE Receipts ADD COLUMN eetMessageUuid
+            // ALTER TABLE Receipts ADD COLUMN eetFirstAttemptAt
+            // ALTER TABLE Receipts ADD COLUMN eetLastAttemptAt
+            // ALTER TABLE Receipts ADD COLUMN eetAttemptCount
+            // ALTER TABLE Receipts ADD COLUMN eetErrorMessage
+            // ALTER TABLE Returns ADD COLUMN eetStatus
+            // ALTER TABLE Returns ADD COLUMN eetPok
+            // ALTER TABLE Returns ADD COLUMN eetMessageUuid
+            // ALTER TABLE Returns ADD COLUMN eetFirstAttemptAt
+            // ALTER TABLE Returns ADD COLUMN eetLastAttemptAt
+            // ALTER TABLE Returns ADD COLUMN eetAttemptCount
+            // ALTER TABLE Returns ADD COLUMN eetErrorMessage
+            try
+            {
+                var connection = context.Database.GetDbConnection();
+                if (connection.State != System.Data.ConnectionState.Open)
+                    await connection.OpenAsync();
+
+                async Task AddColumnIfMissingAsync(string table, string column, string sqlType)
+                {
+                    using var check = connection.CreateCommand();
+                    check.CommandText = $"PRAGMA table_info({table})";
+                    var exists = false;
+                    using (var reader = await check.ExecuteReaderAsync())
+                    {
+                        while (await reader.ReadAsync())
+                        {
+                            if (string.Equals(reader["name"]?.ToString(), column, StringComparison.OrdinalIgnoreCase))
+                            {
+                                exists = true;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (exists)
+                    {
+                        Debug.WriteLine($"DatabaseMigrationService: V26 {table}.{column} already exists");
+                        return;
+                    }
+
+                    using var alter = connection.CreateCommand();
+                    alter.CommandText = $"ALTER TABLE {table} ADD COLUMN {column} {sqlType}";
+                    await alter.ExecuteNonQueryAsync();
+                    Debug.WriteLine($"DatabaseMigrationService: V26 added {table}.{column}");
+                }
+
+                // Receipts
+                await AddColumnIfMissingAsync("Receipts", "EetStatus", "INTEGER NOT NULL DEFAULT 0");
+                await AddColumnIfMissingAsync("Receipts", "EetPok", "TEXT NULL");
+                await AddColumnIfMissingAsync("Receipts", "EetMessageUuid", "TEXT NULL");
+                await AddColumnIfMissingAsync("Receipts", "EetFirstAttemptAt", "TEXT NULL");
+                await AddColumnIfMissingAsync("Receipts", "EetLastAttemptAt", "TEXT NULL");
+                await AddColumnIfMissingAsync("Receipts", "EetAttemptCount", "INTEGER NOT NULL DEFAULT 0");
+                await AddColumnIfMissingAsync("Receipts", "EetErrorMessage", "TEXT NULL");
+
+                // Returns
+                await AddColumnIfMissingAsync("Returns", "EetStatus", "INTEGER NOT NULL DEFAULT 0");
+                await AddColumnIfMissingAsync("Returns", "EetPok", "TEXT NULL");
+                await AddColumnIfMissingAsync("Returns", "EetMessageUuid", "TEXT NULL");
+                await AddColumnIfMissingAsync("Returns", "EetFirstAttemptAt", "TEXT NULL");
+                await AddColumnIfMissingAsync("Returns", "EetLastAttemptAt", "TEXT NULL");
+                await AddColumnIfMissingAsync("Returns", "EetAttemptCount", "INTEGER NOT NULL DEFAULT 0");
+                await AddColumnIfMissingAsync("Returns", "EetErrorMessage", "TEXT NULL");
+
+                // Index for queue processing
+                using (var idx = connection.CreateCommand())
+                {
+                    idx.CommandText = "CREATE INDEX IF NOT EXISTS IX_Receipts_EetStatus ON Receipts(EetStatus)";
+                    await idx.ExecuteNonQueryAsync();
+                }
+                using (var idx = connection.CreateCommand())
+                {
+                    idx.CommandText = "CREATE INDEX IF NOT EXISTS IX_Returns_EetStatus ON Returns(EetStatus)";
+                    await idx.ExecuteNonQueryAsync();
+                }
+
+                Debug.WriteLine("DatabaseMigrationService: V26 migration completed successfully");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"DatabaseMigrationService: Error in V26 migration: {ex.Message}");
+                throw;
+            }
         }
     }
 }

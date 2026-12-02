@@ -26,3 +26,14 @@ publish/
 
 # Ignore Claude Code local settings
 .claude/settings.local.json
+
+# EET playground private keys / hesla (stáhnout z FS, necommitovat)
+*.p12
+*.pfx
+**/password_pokladni_cert*.txt
+Tools/EetPlayground/certs/
+
+# Lokální Cursor cache (pravidla v .cursor/rules commitovat lze)
+.cursor/*
+!.cursor/rules/
+!.cursor/rules/**

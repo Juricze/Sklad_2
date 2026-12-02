@@ -75,6 +75,20 @@ namespace Sklad_2.Data
             modelBuilder.Entity<DailyClose>()
                 .HasIndex(dc => dc.Date)
                 .IsUnique();
+
+            // EET text fields are NULL until first attempt / POK — must be optional for SQLite reader
+            modelBuilder.Entity<Receipt>(e =>
+            {
+                e.Property(r => r.EetPok).IsRequired(false);
+                e.Property(r => r.EetMessageUuid).IsRequired(false);
+                e.Property(r => r.EetErrorMessage).IsRequired(false);
+            });
+            modelBuilder.Entity<Return>(e =>
+            {
+                e.Property(r => r.EetPok).IsRequired(false);
+                e.Property(r => r.EetMessageUuid).IsRequired(false);
+                e.Property(r => r.EetErrorMessage).IsRequired(false);
+            });
         }
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)

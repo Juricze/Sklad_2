@@ -18,6 +18,7 @@
             <converters:EnumToBooleanConverter x:Key="EnumToBooleanConverter"/>
             <converters:BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
             <converters:AmountToBrushConverter x:Key="AmountToBrushConverter"/>
+            <converters:ReceiptTotalBrushConverter x:Key="ReceiptTotalBrushConverter"/>
         </ResourceDictionary>
     </Page.Resources>
     <Grid Padding="24" ColumnSpacing="24">
@@ -57,28 +58,31 @@
                       ScrollViewer.HorizontalScrollMode="Auto">
                 <ListView.HeaderTemplate>
                     <DataTemplate>
-                        <Grid Padding="12" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" MinWidth="500">
+                        <Grid Padding="12" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}" MinWidth="620">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="2*"/>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="1.5*"/>
+                                <ColumnDefinition Width="1.2*"/>
+                                <ColumnDefinition Width="1.2*"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="Datum" FontWeight="Bold"/>
                             <TextBlock Grid.Column="1" Text="Celkem" FontWeight="Bold"/>
                             <TextBlock Grid.Column="2" Text="Platba" FontWeight="Bold"/>
                             <TextBlock Grid.Column="3" Text="Prodavač" FontWeight="Bold"/>
+                            <TextBlock Grid.Column="4" Text="EET" FontWeight="Bold"/>
                         </Grid>
                     </DataTemplate>
                 </ListView.HeaderTemplate>
                 <ListView.ItemTemplate>
                     <DataTemplate x:DataType="models:Receipt">
-                        <Grid Padding="12" ColumnSpacing="12" MinWidth="500">
+                        <Grid Padding="12" ColumnSpacing="12" MinWidth="620">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="2*"/>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="1.5*"/>
+                                <ColumnDefinition Width="1.2*"/>
+                                <ColumnDefinition Width="1.2*"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" VerticalAlignment="Center">
                                 <Run Text="{x:Bind StornoIndicator}"/>
@@ -104,6 +108,8 @@
                             </StackPanel>
                             <TextBlock Grid.Column="2" Text="{x:Bind PaymentMethod}" VerticalAlignment="Center"/>
                             <TextBlock Grid.Column="3" Text="{x:Bind SellerName}" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="4" Text="{x:Bind EetStatusText}" VerticalAlignment="Center" FontSize="12"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                         </Grid>
                     </DataTemplate>
                 </ListView.ItemTemplate>
@@ -167,6 +173,23 @@
                         </Grid.ColumnDefinitions>
                         <TextBlock Grid.Column="0" Text="Prodavač:" FontWeight="Bold"/>
                         <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.SelectedReceipt.SellerName, Mode=OneWay}"/>
+                    </Grid>
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="EET:" FontWeight="Bold"/>
+                        <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.SelectedReceipt.EetStatusText, Mode=OneWay}"/>
+                    </Grid>
+                    <Grid ColumnSpacing="12"
+                          Visibility="{x:Bind ViewModel.SelectedReceipt.HasEetPok, Mode=OneWay, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="POK:" FontWeight="Bold"/>
+                        <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.SelectedReceipt.EetPokFormatted, Mode=OneWay}" TextWrapping="Wrap"/>
                     </Grid>
 
                     <ListView ItemsSource="{x:Bind ViewModel.SelectedReceipt.Items, Mode=OneWay}" Margin="0,12,0,0" SelectionMode="None">

@@ -44,5 +44,10 @@ namespace Sklad_2.Models.Settings
             "Elektronika",
             "Ostatní"
         };
+
+        /// <summary>
+        /// EET 2.0 — default vypnuto. Zapnout až po importu certifikátu a otestování spojení.
+        /// </summary>
+        public EetSettings Eet { get; set; } = new EetSettings();
     }
 }

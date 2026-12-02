@@ -1,0 +1,52 @@
+---
+description: Chyby vždy přes dialog — aplikace nesmí spadnout
+alwaysApply: true
+---
+
+# Error dialogy — appka nesmí padat
+
+## Pravidlo
+
+Každá uživatelská akce (tlačítko, dialog, odeslání, tisk, EET, uzávěrka, navigace…) **MUSÍ** mít `try/catch`.
+
+- ❌ Nikdy nenechat výjimku proletět z `async void` event handleru (WinUI → pád procesu).
+- ✅ V `catch` ukaž **ContentDialog** (nebo InfoBar) s srozumitelnou hláškou.
+- ✅ V dialogu napiš, že **aplikace pokračuje** / co zkusit dál (např. automatický retry).
+- ✅ Sekundární chybu při zobrazování dialogu loguj do `Debug.WriteLine` a spolkně (`catch { }`) — nesmí spadnout kvůli dialogu.
+- ✅ Background workery / fronty: chyby logovat, UI notifikovat messengerem; **nikdy** `throw` ven z fire-and-forget.
+
+## Vzor
+
+```csharp
+private async void SomeButton_Click(object sender, RoutedEventArgs e)
+{
+    try
+    {
+        await DoWorkAsync();
+    }
+    catch (Exception ex)
+    {
+        Debug.WriteLine($"...: {ex}");
+        try
+        {
+            var dialog = new ContentDialog
+            {
+                Title = "Chyba",
+                Content = "Operace selhala.\n\n" + ex.Message + "\n\nAplikace pokračuje.",
+                CloseButtonText = "OK",
+                XamlRoot = this.XamlRoot // nebo this.Content.XamlRoot u Window
+            };
+            await dialog.ShowAsync();
+        }
+        catch (Exception dialogEx)
+        {
+            Debug.WriteLine($"Dialog failed: {dialogEx.Message}");
+        }
+    }
+}
+```
+
+## Kritické toky (nesmí shodit prodej / uzávěrku)
+
+- Prodej, storno, vratka, EET evidence, EET fronta, uzávěrka dne, tisk, záloha.
+- Vedlejší selhání (EET offline) → varování, hlavní tok dokončit.
